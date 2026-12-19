@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config.settings import get_settings
 from app.database.init_db import init_db
 from app.database.mongodb import close_mongo_connection, connect_to_mongo
-from app.routers import admin, assessments, attempts, auth, candidate, companies, questions, recommendations
+from app.routers import admin, assessments, attempts, auth, candidate, collection, companies, interview, oa, pipeline, plans, questions, recommendations, skills
 
 logger = logging.getLogger("uvicorn")
 settings = get_settings()
@@ -55,3 +55,11 @@ app.include_router(attempts.router)
 app.include_router(recommendations.router)
 app.include_router(assessments.router)
 app.include_router(admin.router)
+app.include_router(collection.router)
+app.include_router(pipeline.router)
+app.include_router(oa.router)
+app.include_router(interview.router)
+app.include_router(skills.router)
+app.include_router(skills.ratings_router)
+app.include_router(plans.router)
+app.include_router(plans.personalize_router)

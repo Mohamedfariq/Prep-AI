@@ -137,108 +137,128 @@ export function Settings() {
   }
 
   return (
-    <div className="space-y-8 max-w-4xl pb-12">
-      <section className="card p-8">
-        <h1 className="text-3xl font-extrabold">Candidate Settings & Profile</h1>
-        <p className="mt-2 text-[#60708d]">
-          Manage your personal details, target companies, and upload your resume for automated skill extraction.
-        </p>
+    <div className="space-y-6 w-full min-w-0 pb-16">
+      <section className="rounded-3xl bg-white/[0.02] backdrop-blur-xl border border-white/[0.06] p-6 sm:p-8 relative overflow-hidden">
+        <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full bg-[#8B5CF6]/10 blur-3xl pointer-events-none"></div>
+        <div className="relative z-10">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-zinc-300 font-mono text-[11px] mb-3">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#8B5CF6]"></span>
+            Profile Preferences &amp; IAM
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-light text-zinc-100 tracking-tight font-display">Candidate Settings &amp; Profile</h1>
+          <p className="mt-1.5 text-xs sm:text-sm text-zinc-400 font-light">
+            Manage your personal details, target companies, and upload your resume for automated skill extraction.
+          </p>
+        </div>
       </section>
 
       {/* Candidate Profile Details */}
-      <div className="soft-card p-6 space-y-6">
-        <h2 className="text-xl font-bold">Academic & Target Profile</h2>
-        <form className="space-y-4" onSubmit={handleProfileSubmit}>
+      <div className="rounded-3xl bg-white/[0.02] backdrop-blur-xl border border-white/[0.06] p-6 sm:p-8 space-y-6">
+        <div className="border-b border-white/[0.06] pb-4">
+          <h2 className="text-lg font-medium text-zinc-100 font-display">Academic &amp; Target Profile</h2>
+          <p className="text-xs text-zinc-500 mt-0.5">Parameters used to calibrate recommendations and company OA simulations.</p>
+        </div>
+        <form className="space-y-5" onSubmit={handleProfileSubmit}>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="block">
-              <span className="font-semibold text-sm">Email Address</span>
-              <div className="input-shell mt-1 bg-gray-50 dark:bg-[#0b101f] text-gray-500 dark:text-slate-400">{user?.email}</div>
+              <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">Email Address</span>
+              <div className="mt-1.5 px-3.5 py-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06] text-zinc-400 text-xs sm:text-sm font-mono cursor-not-allowed">
+                {user?.email}
+              </div>
             </label>
             <label className="block">
-              <span className="font-semibold text-sm">Full Name</span>
-              <div className="input-shell mt-1 bg-gray-50 dark:bg-[#0b101f] text-gray-500 dark:text-slate-400">{user?.name}</div>
+              <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">Full Name</span>
+              <div className="mt-1.5 px-3.5 py-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06] text-zinc-400 text-xs sm:text-sm font-mono cursor-not-allowed">
+                {user?.name}
+              </div>
             </label>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
             <label className="block">
-              <span className="font-semibold text-sm">Branch / Major</span>
-              <span className="input-shell mt-1">
-                <input
-                  value={form.branch}
-                  onChange={(e) => setForm({ ...form, branch: e.target.value })}
-                  placeholder="Computer Science & Engineering"
-                />
-              </span>
+              <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">Branch / Major</span>
+              <input
+                className="mt-1.5 w-full px-3.5 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-zinc-100 text-xs sm:text-sm placeholder:text-zinc-500 focus:outline-none focus:border-[#8B5CF6] transition-all"
+                value={form.branch}
+                onChange={(e) => setForm({ ...form, branch: e.target.value })}
+                placeholder="Computer Science & Engineering"
+              />
             </label>
             <label className="block">
-              <span className="font-semibold text-sm">Graduation Year</span>
-              <span className="input-shell mt-1">
-                <input
-                  type="number"
-                  value={form.graduation_year}
-                  onChange={(e) => setForm({ ...form, graduation_year: Number(e.target.value) })}
-                />
-              </span>
+              <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">Graduation Year</span>
+              <input
+                type="number"
+                className="mt-1.5 w-full px-3.5 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-zinc-100 text-xs sm:text-sm placeholder:text-zinc-500 focus:outline-none focus:border-[#8B5CF6] transition-all font-mono"
+                value={form.graduation_year}
+                onChange={(e) => setForm({ ...form, graduation_year: Number(e.target.value) })}
+              />
             </label>
           </div>
 
           <label className="block">
-            <span className="font-semibold text-sm">Primary Target Company</span>
-            <span className="input-shell mt-1">
-              <input
-                value={form.target_company}
-                onChange={(e) => setForm({ ...form, target_company: e.target.value })}
-                placeholder="Google, Amazon, Microsoft, Uber..."
-              />
-            </span>
+            <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">Primary Target Company</span>
+            <input
+              className="mt-1.5 w-full px-3.5 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-zinc-100 text-xs sm:text-sm placeholder:text-zinc-500 focus:outline-none focus:border-[#8B5CF6] transition-all"
+              value={form.target_company}
+              onChange={(e) => setForm({ ...form, target_company: e.target.value })}
+              placeholder="Google, Amazon, Microsoft, Uber, Atlassian..."
+            />
           </label>
 
           <label className="block">
-            <span className="font-semibold text-sm">Bio / Focus Statement</span>
-            <span className="input-shell mt-1">
-              <textarea
-                className="w-full bg-transparent outline-none resize-none h-20"
-                value={form.bio}
-                onChange={(e) => setForm({ ...form, bio: e.target.value })}
-                placeholder="Aspiring backend engineer focusing on distributed systems and DSA..."
-              />
-            </span>
+            <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-500">Bio / Focus Statement</span>
+            <textarea
+              className="mt-1.5 w-full px-3.5 py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-zinc-100 text-xs sm:text-sm placeholder:text-zinc-500 focus:outline-none focus:border-[#8B5CF6] transition-all resize-none h-24"
+              value={form.bio}
+              onChange={(e) => setForm({ ...form, bio: e.target.value })}
+              placeholder="Aspiring software engineer focusing on high-performance distributed systems, algorithms, and system architecture..."
+            />
           </label>
 
           {saved && (
-            <div className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-emerald-700 text-sm">
-              <CheckCircle2 className="h-4 w-4" /> Profile changes saved.
+            <div className="flex items-center gap-2 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 p-3.5 text-emerald-300 text-xs sm:text-sm">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" /> Profile changes successfully persisted.
             </div>
           )}
 
           <div className="flex gap-3 pt-2">
-            <button className="primary-btn" type="submit">Save Profile</button>
-            <button className="secondary-btn" type="button" onClick={signOut}>Logout</button>
+            <button
+              className="primary-btn py-2.5 px-5 text-xs sm:text-sm"
+              type="submit"
+            >
+              Save Profile
+            </button>
+            <button
+              className="secondary-btn py-2.5 px-5 text-xs sm:text-sm"
+              type="button"
+              onClick={signOut}
+            >
+              Logout
+            </button>
           </div>
         </form>
       </div>
 
       {/* Resume Management & Parsing */}
-      <div className="soft-card p-6 space-y-6">
-        <div>
-          <h2 className="text-xl font-bold">Resume Management (Private Object Storage)</h2>
-          <p className="text-sm text-[#60708d] mt-1">
+      <div className="rounded-3xl bg-white/[0.02] backdrop-blur-xl border border-white/[0.06] p-6 sm:p-8 space-y-6">
+        <div className="border-b border-white/[0.06] pb-4">
+          <h2 className="text-lg font-medium text-zinc-100 font-display">Resume Management (Private Object Storage)</h2>
+          <p className="text-xs text-zinc-500 mt-0.5">
             Resumes are stored securely in Supabase Storage with expiring signed URLs. PII is redacted before AI parsing.
           </p>
         </div>
 
         {resumeData.filename ? (
-          <div className="rounded-xl border border-line dark:border-[#1e293b] p-5 bg-white dark:bg-[#11192e] space-y-4">
+          <div className="rounded-2xl border border-white/[0.08] p-5 bg-white/[0.03] space-y-4">
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-blue-50 dark:bg-indigo-950/50 text-blue-600 dark:text-indigo-400 rounded-lg">
+                <div className="p-2.5 bg-[#8B5CF6]/15 border border-[#8B5CF6]/25 text-[#C4B5FD] rounded-xl">
                   <FileText className="h-6 w-6" />
                 </div>
                 <div>
-                  <h4 className="font-bold text-sm text-[#0f172a] dark:text-white">{resumeData.filename}</h4>
-                  <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
-                    <CheckCircle2 className="h-3 w-3" /> Encrypted & Stored in Supabase
+                  <h4 className="font-medium text-sm text-zinc-100">{resumeData.filename}</h4>
+                  <span className="text-xs text-emerald-400 font-medium flex items-center gap-1 mt-0.5">
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Encrypted &amp; Stored in Supabase
                   </span>
                 </div>
               </div>
@@ -248,14 +268,14 @@ export function Settings() {
                     href={resumeData.signedUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="secondary-btn text-xs py-2 px-3 flex items-center gap-1"
+                    className="secondary-btn py-1.5 px-3 text-xs flex items-center gap-1.5"
                   >
                     <ExternalLink className="h-3.5 w-3.5" /> View / Download
                   </a>
                 )}
                 <button
                   onClick={handleDeleteResume}
-                  className="p-2 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition"
+                  className="p-2 text-rose-400 hover:bg-rose-500/15 border border-transparent hover:border-rose-500/30 rounded-xl transition"
                   title="Delete Resume"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -265,15 +285,15 @@ export function Settings() {
 
             {/* Extracted Skills Preview */}
             {resumeData.skills.length > 0 && (
-              <div className="border-t border-line dark:border-[#1e293b] pt-4 space-y-2">
-                <h5 className="text-xs font-bold uppercase tracking-wider text-[#60708d] dark:text-slate-400">
+              <div className="border-t border-white/[0.06] pt-4 space-y-2">
+                <h5 className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
                   AI Extracted Skills ({resumeData.skills.length})
                 </h5>
                 <div className="flex flex-wrap gap-1.5">
                   {resumeData.skills.map((skill) => (
                     <span
                       key={skill}
-                      className="px-2.5 py-1 bg-slate-100 dark:bg-[#1e293b] text-slate-700 dark:text-slate-300 text-xs rounded-full font-medium"
+                      className="px-2.5 py-1 bg-white/[0.04] border border-white/[0.08] text-zinc-300 text-xs rounded-full font-medium"
                     >
                       {skill}
                     </span>
@@ -283,18 +303,18 @@ export function Settings() {
             )}
           </div>
         ) : (
-          <div className="border-2 border-dashed border-line dark:border-[#1e293b] rounded-xl p-8 text-center space-y-4 hover:border-brand transition dark:bg-[#0c1222]">
-            <div className="mx-auto w-12 h-12 rounded-full bg-blue-50 dark:bg-indigo-950/50 text-blue-600 dark:text-indigo-400 flex items-center justify-center">
+          <div className="border-2 border-dashed border-white/[0.1] rounded-2xl p-8 text-center space-y-4 hover:border-[#8B5CF6]/40 bg-white/[0.02] transition-all">
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-[#8B5CF6]/15 border border-[#8B5CF6]/25 text-[#C4B5FD] flex items-center justify-center">
               <UploadCloud className="h-6 w-6" />
             </div>
             <div>
-              <p className="font-semibold text-sm text-[#0f172a] dark:text-white">Upload your Technical Resume (PDF)</p>
-              <p className="text-xs text-[#60708d] dark:text-slate-400 mt-1">Maximum file size: 10MB</p>
+              <p className="font-medium text-sm text-zinc-100">Upload your Technical Resume (PDF)</p>
+              <p className="text-xs text-zinc-500 mt-1">Maximum file size: 10MB • Automatic skill &amp; experience extraction</p>
             </div>
             <div>
-              <label className="primary-btn cursor-pointer inline-flex items-center gap-2">
+              <label className="primary-btn px-4 py-2.5 text-xs cursor-pointer inline-flex items-center gap-2">
                 <UploadCloud className="h-4 w-4" />
-                <span>{uploading ? 'Processing...' : 'Select PDF File'}</span>
+                <span>{uploading ? 'Processing with AI...' : 'Select PDF File'}</span>
                 <input
                   type="file"
                   accept="application/pdf"
@@ -308,14 +328,14 @@ export function Settings() {
         )}
 
         {uploadMessage && (
-          <div className="flex items-center gap-2 rounded-xl bg-blue-50 dark:bg-blue-950/50 dark:text-blue-300 p-3 text-blue-700 text-sm">
-            <CheckCircle2 className="h-4 w-4" /> {uploadMessage}
+          <div className="flex items-center gap-2 rounded-2xl bg-[#8B5CF6]/15 border border-[#8B5CF6]/25 p-3 text-[#C4B5FD] text-xs sm:text-sm">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#A78BFA]" /> {uploadMessage}
           </div>
         )}
 
         {uploadError && (
-          <div className="flex items-center gap-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 dark:text-rose-300 p-3 text-rose-700 text-sm">
-            <AlertCircle className="h-4 w-4" /> {uploadError}
+          <div className="flex items-center gap-2 rounded-2xl bg-rose-500/10 border border-rose-500/25 p-3 text-rose-300 text-xs sm:text-sm">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" /> {uploadError}
           </div>
         )}
       </div>

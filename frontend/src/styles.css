@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -8,75 +8,53 @@
   box-sizing: border-box;
 }
 
-/* Scaled base font size from 16px to 14px (87.5%) so the UI is compact, high-density, and fits without manual 85% zoom */
 html {
   font-size: 14px;
-  color-scheme: light;
-}
-
-html.dark {
   color-scheme: dark;
+  background-color: #08090C;
 }
 
 body {
   margin: 0;
-  background: #f6f8fc;
-  color: #0f1b2d;
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  background-color: #08090C;
+  color: #f4f4f5;
+  font-family: 'Inter', 'Geist', ui-sans-serif, system-ui, sans-serif;
   line-height: 1.5;
+  overflow-x: hidden;
 }
 
-html.dark body {
-  background: #0b0f19;
-  color: #f8fafc;
+#root {
+  min-height: 100vh;
+  background-color: #08090C;
 }
 
-/* Fix browser autofill / autocomplete white background in dark mode and light mode */
+/* Fix browser autofill / autocomplete white background in dark mode */
 input:-webkit-autofill,
-input:-webkit-autofill:hover, 
-input:-webkit-autofill:focus, 
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
 input:-webkit-autofill:active,
 textarea:-webkit-autofill,
 select:-webkit-autofill {
-  -webkit-box-shadow: 0 0 0 1000px #eef3ff inset !important;
-  -webkit-text-fill-color: #0f1b2d !important;
-  caret-color: #0f1b2d !important;
+  -webkit-box-shadow: 0 0 0 1000px #0E1015 inset !important;
+  -webkit-text-fill-color: #f4f4f5 !important;
+  caret-color: #f4f4f5 !important;
   transition: background-color 5000s ease-in-out 0s;
 }
 
-html.dark input:-webkit-autofill,
-html.dark input:-webkit-autofill:hover, 
-html.dark input:-webkit-autofill:focus, 
-html.dark input:-webkit-autofill:active,
-html.dark textarea:-webkit-autofill,
-html.dark select:-webkit-autofill {
-  -webkit-box-shadow: 0 0 0 1000px #0b101f inset !important;
-  -webkit-text-fill-color: #f8fafc !important;
-  caret-color: #f8fafc !important;
-  transition: background-color 5000s ease-in-out 0s;
-}
-
-/* Custom sleek scrollbar so Windows default thick white scrollbar doesn't ruin dark mode */
+/* Sleek custom scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: #08090C;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
+  background: rgba(255, 255, 255, 0.1);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.55);
-}
-.dark ::-webkit-scrollbar-thumb {
-  background: rgba(51, 65, 85, 0.5);
-}
-.dark ::-webkit-scrollbar-thumb:hover {
-  background: rgba(71, 85, 105, 0.75);
+  background: rgba(255, 255, 255, 0.22);
 }
 
 button,
@@ -88,62 +66,64 @@ textarea {
 
 .prepai-bg {
   background:
-    radial-gradient(circle at 92% 92%, rgba(82, 68, 233, 0.18), transparent 28%),
-    linear-gradient(105deg, #f4f5ff 0%, #fbfcff 52%, #f7f8ff 100%);
-}
-
-html.dark .prepai-bg {
-  background:
-    radial-gradient(circle at 85% 85%, rgba(99, 102, 241, 0.16), transparent 35%),
-    radial-gradient(circle at 15% 15%, rgba(79, 70, 229, 0.12), transparent 30%),
-    #0b0f19;
+    radial-gradient(640px circle at 12% 8%, rgba(139, 92, 246, 0.1), transparent 55%),
+    radial-gradient(540px circle at 88% 24%, rgba(56, 189, 248, 0.06), transparent 55%),
+    radial-gradient(500px circle at 45% 92%, rgba(167, 139, 250, 0.05), transparent 55%),
+    #08090C;
 }
 
 .dot-grid {
-  background-color: #f4f8ff;
-  background-image: radial-gradient(#dde7f7 1px, transparent 1px);
-  background-size: 22px 22px;
+  background-color: #08090C;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 
-html.dark .dot-grid {
-  background-color: #0c1220;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
-}
-
+/* Obsidian Editorial Glass Cards */
 .card {
-  @apply rounded-2xl border border-line bg-white shadow-card dark:border-[#1e293b] dark:bg-[#111827] dark:text-white dark:shadow-[0_14px_35px_rgba(0,0,0,0.5)];
+  @apply rounded-3xl border border-white/[0.06] bg-white/[0.02] text-zinc-100 shadow-2xl shadow-black/50 backdrop-blur-xl transition-all duration-200;
 }
 
 .soft-card {
-  @apply rounded-xl border border-line bg-white shadow-subtle dark:border-[#1e293b] dark:bg-[#11192e] dark:text-white;
+  @apply rounded-2xl border border-white/[0.06] bg-white/[0.03] text-zinc-100 shadow-sm backdrop-blur-md transition-all duration-200;
 }
 
+.sub-panel {
+  @apply rounded-2xl border border-white/[0.06] bg-white/[0.02] text-zinc-100 backdrop-blur-md;
+}
+
+/* Buttons matching Obsidian Editorial */
 .primary-btn {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2 font-semibold text-white shadow-subtle transition hover:bg-brandDark disabled:cursor-not-allowed disabled:opacity-60 dark:bg-gradient-to-r dark:from-[#4f46e5] dark:to-[#6366f1] dark:shadow-[0_0_20px_rgba(99,102,241,0.35)] dark:hover:brightness-110;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-100 px-4 py-2 text-sm font-semibold text-[#08090C] shadow-sm transition-all duration-150 hover:bg-white active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50;
 }
 
 .secondary-btn {
-  @apply inline-flex items-center justify-center gap-2 rounded-lg border border-[#bdcbe0] bg-white px-4 py-2 font-semibold text-ink transition hover:bg-[#f5f8ff] disabled:cursor-not-allowed disabled:opacity-60 dark:border-[#1e293b] dark:bg-[#131c31] dark:text-[#e2e8f0] dark:hover:bg-[#1c2742];
+  @apply inline-flex items-center justify-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.04] px-4 py-2 text-sm font-medium text-zinc-200 shadow-sm transition-all duration-150 hover:bg-white/[0.08] hover:border-white/[0.14] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50;
 }
 
+/* Input Fields matching Obsidian Editorial */
 .input-shell {
-  @apply flex items-center gap-2.5 rounded-lg bg-[#eef3ff] px-3.5 py-2.5 text-ink dark:border dark:border-[#1e293b] dark:bg-[#0b101f] dark:text-[#f8fafc];
+  @apply flex items-center gap-2.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5 text-zinc-100 transition-all duration-150 focus-within:border-[#8B5CF6]/60 focus-within:bg-white/[0.05] focus-within:ring-1 focus-within:ring-[#8B5CF6]/30;
 }
 
 .input-shell input,
 .input-shell select {
-  @apply w-full bg-transparent outline-none placeholder:text-[#5c6677] dark:placeholder:text-[#475569] dark:text-white;
+  @apply w-full bg-transparent outline-none text-zinc-100 placeholder:text-zinc-500;
   background-color: transparent !important;
 }
 
 .metric-icon {
-  @apply flex h-9 w-9 items-center justify-center rounded-lg bg-[#eef3ff] text-brand dark:bg-[#18233f] dark:text-[#818cf8];
+  @apply flex h-9 w-9 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] text-[#A78BFA] shadow-sm;
 }
 
 .status-pill {
-  @apply inline-flex items-center gap-2 rounded-full border px-2.5 py-0.5 text-xs font-medium dark:border-[#1e293b];
+  @apply inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-0.5 text-xs font-medium text-zinc-200;
 }
 
 .page-grid {
-  @apply grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px];
+  @apply grid w-full gap-5 xl:grid-cols-[minmax(0,1fr)_360px];
+}
+
+/* Full Width Container standard to ensure no right gap */
+.app-container {
+  @apply w-full max-w-full space-y-6 pb-12;
 }

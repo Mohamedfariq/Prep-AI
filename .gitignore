@@ -19,3 +19,11 @@ frontend/.env
 frontend/dist/
 
 data/raw/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+*.pem
+*.key
+uploads/
+scratch_*.txt

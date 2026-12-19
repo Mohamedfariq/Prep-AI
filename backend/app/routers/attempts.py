@@ -1,49 +1,201 @@
+"""
+Phase 1: PostgreSQL-Backed Candidate Attempts Router.
+Replaces legacy MongoDB `candidate_attempts` & `skill_mastery` mutations with
+PostgreSQL transactions integrating BKT, Elo Calibration, and Error Tag logging.
+"""
+
 from datetime import datetime, timezone
+from typing import Any
+import uuid
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import and_, case, desc, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from fastapi import APIRouter, Depends
-from motor.motor_asyncio import AsyncIOMotorDatabase
-
-from app.bkt.service import apply_attempt_update
-from app.database.mongodb import get_database
+from app.bkt.service import DEFAULT_BKT, update_mastery
+from app.database.postgres import get_db
+from app.models.candidate import CandidateProfile, SkillProfile
+from app.models.skill_intelligence import CandidateAttempt
+from app.models.user import User
 from app.routers.dependencies import get_current_user
 from app.schemas.attempts import AttemptCreate
-from app.utils.serializers import serialize
-
+from app.services.interview_engine.service import InterviewEngine
+from app.services.skill_model.analytics import SkillAnalyticsService
+from app.services.skill_model.elo import EloCalibrationService
+from app.services.taxonomy_service import sync_user_taxonomy_skills
 
 router = APIRouter(prefix="/api/attempts", tags=["attempts"])
 
 
-@router.post("")
-async def create_attempt(payload: AttemptCreate, user: dict = Depends(get_current_user), db: AsyncIOMotorDatabase = Depends(get_database)):
-    now = datetime.now(timezone.utc)
-    attempt = {**payload.model_dump(), "user_id": user["id"], "timestamp": now}
-    await db.candidate_attempts.insert_one(attempt)
-    skill = await apply_attempt_update(db, user["id"], payload.topic, payload.correct)
+def _attempt_to_dict(a: CandidateAttempt) -> dict[str, Any]:
+    return {
+        "id": a.id,
+        "_id": a.id,
+        "user_id": a.user_id,
+        "question_id": a.question_id,
+        "company": a.company,
+        "topic": a.topic,
+        "topic_id": a.topic_id,
+        "difficulty": a.difficulty,
+        "correct": a.correct,
+        "time_taken": a.time_taken,
+        "attempts": a.attempts,
+        "error_tags": a.error_tags_list or [],
+        "source_type": a.source_type,
+        "timestamp": a.timestamp.isoformat() if a.timestamp else None,
+    }
 
-    attempts = await db.candidate_attempts.find({"user_id": user["id"]}).to_list(length=10000)
-    solved = sum(1 for item in attempts if item.get("correct"))
-    total_time = sum(float(item.get("time_taken", 0)) for item in attempts)
-    await db.candidate_profiles.update_one(
-        {"user_id": user["id"]},
-        {"$set": {
-            "questions_attempted": len(attempts),
-            "questions_solved": solved,
-            "accuracy": round(solved / len(attempts) * 100, 2) if attempts else 0,
-            "average_time": round(total_time / len(attempts), 2) if attempts else 0,
-            "updated_at": now,
-        }},
-        upsert=True,
+
+@router.post("")
+async def create_attempt(
+    payload: AttemptCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    now = datetime.now(timezone.utc)
+    mapped = InterviewEngine._map_topic_to_taxonomy(payload.topic)
+    canonical_tid = mapped[0][0] if mapped else payload.topic.lower().replace(" ", "-")
+    canonical_tname = mapped[0][1] if mapped else payload.topic
+    canonical_cat = mapped[0][2] if mapped else "DSA"
+
+    attempt_id = payload.attempt_id or str(uuid.uuid4())
+    attempt = CandidateAttempt(
+        id=attempt_id,
+        user_id=user.id,
+        question_id=payload.question_id,
+        company=payload.company,
+        topic=payload.topic,
+        topic_id=canonical_tid,
+        difficulty=payload.difficulty,
+        correct=payload.correct,
+        time_taken=payload.time_taken,
+        attempts=payload.attempts,
+        error_tags_list=payload.error_tags or [],
+        source_type="practice",
+        timestamp=now,
     )
-    return serialize({"attempt": attempt, "updated_skill": skill})
+    db.add(attempt)
+    await db.flush()
+
+    # 1. Update raw BKT mastery in Postgres SkillProfile
+    await sync_user_taxonomy_skills(db, user.id)
+    skill = (
+        await db.execute(
+            select(SkillProfile).where(
+                SkillProfile.user_id == user.id,
+                (SkillProfile.topic_id == canonical_tid) | (SkillProfile.topic_name.ilike(payload.topic)),
+            )
+        )
+    ).scalars().first()
+    prior = float(skill.mastery_probability or 0.35) if skill else 0.35
+    updated_p = update_mastery(prior, payload.correct, DEFAULT_BKT)
+    if skill:
+        skill.mastery_probability = updated_p
+        skill.attempts = int(skill.attempts or 0) + 1
+        skill.updated_at = now
+    else:
+        skill = SkillProfile(
+            user_id=user.id,
+            topic_id=canonical_tid,
+            topic_name=canonical_tname,
+            category=canonical_cat,
+            mastery_probability=updated_p,
+            attempts=1,
+            updated_at=now,
+        )
+        db.add(skill)
+
+    # 2. Update Elo difficulty calibration (with duplicate-attempt protection)
+    elo_update = await EloCalibrationService.record_attempt_elo(
+        db=db,
+        user_id=user.id,
+        question_id=payload.question_id,
+        attempt_id=attempt_id,
+        observed_score=1.0 if payload.correct else 0.0,
+        difficulty=payload.difficulty,
+        topic_id=canonical_tid,
+    )
+
+    # 3. Log Error Tags for SQL repeated-mistake detection
+    if payload.error_tags:
+        await SkillAnalyticsService.log_error_tags(
+            db=db,
+            user_id=user.id,
+            attempt_id=attempt_id,
+            question_id=payload.question_id,
+            topic_id=canonical_tid,
+            tags=payload.error_tags,
+        )
+
+    # 4. Aggregate CandidateProfile stats cleanly in SQL
+    agg_row = (
+        await db.execute(
+            select(
+                func.count(CandidateAttempt.id).label("total"),
+                func.sum(case((CandidateAttempt.correct.is_(True), 1), else_=0)).label("solved"),
+                func.avg(CandidateAttempt.time_taken).label("avg_time"),
+            ).where(CandidateAttempt.user_id == user.id)
+        )
+    ).first()
+    total_cnt = int(agg_row.total or 0)
+    solved_cnt = int(agg_row.solved or 0)
+    avg_time = round(float(agg_row.avg_time or 0.0), 2)
+
+    prof = (
+        await db.execute(select(CandidateProfile).where(CandidateProfile.user_id == user.id))
+    ).scalars().first()
+    if not prof:
+        prof = CandidateProfile(user_id=user.id)
+        db.add(prof)
+    prof.questions_attempted = total_cnt
+    prof.questions_solved = solved_cnt
+    prof.accuracy = round((solved_cnt / total_cnt) * 100.0, 2) if total_cnt > 0 else 0.0
+    prof.average_time = avg_time
+    prof.updated_at = now
+
+    await db.commit()
+    return {
+        "attempt": _attempt_to_dict(attempt),
+        "updated_skill": {
+            "topic_id": skill.topic_id,
+            "topic": skill.topic_name,
+            "prior_mastery": round(prior, 4),
+            "mastery_probability": skill.mastery_probability,
+            "attempts": skill.attempts,
+        },
+        "elo_update": elo_update,
+    }
 
 
 @router.get("")
-async def get_attempts(user: dict = Depends(get_current_user), db: AsyncIOMotorDatabase = Depends(get_database)):
-    rows = await db.candidate_attempts.find({"user_id": user["id"]}).sort("timestamp", -1).to_list(length=500)
-    return serialize(rows)
+async def get_attempts(
+    topic_id: str | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    filters = [CandidateAttempt.user_id == user.id]
+    if topic_id:
+        filters.append(CandidateAttempt.topic_id == topic_id)
+    rows = (
+        await db.execute(
+            select(CandidateAttempt)
+            .where(and_(*filters))
+            .order_by(desc(CandidateAttempt.timestamp))
+            .offset(offset)
+            .limit(limit)
+        )
+    ).scalars().all()
+    return [_attempt_to_dict(r) for r in rows]
 
 
 @router.get("/history")
-async def history(user: dict = Depends(get_current_user), db: AsyncIOMotorDatabase = Depends(get_database)):
-    rows = await db.candidate_attempts.find({"user_id": user["id"]}).sort("timestamp", -1).to_list(length=500)
-    return serialize({"items": rows})
+async def history(
+    topic_id: str | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    items = await get_attempts(topic_id=topic_id, limit=limit, offset=offset, user=user, db=db)
+    return {"items": items}

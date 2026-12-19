@@ -29,6 +29,9 @@ class CandidateProfile(Base):
     questions_attempted = Column(Integer, default=0)
     questions_solved = Column(Integer, default=0)
     current_streak = Column(Integer, default=0)
+    daily_study_minutes = Column(Integer, default=60, nullable=False)
+    weekly_study_hours = Column(Float, default=10.0, nullable=False)
+    preferred_ablation_mode = Column(String(64), nullable=True)
 
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
@@ -47,7 +50,8 @@ class SkillProfile(Base):
 
     self_rating = Column(Float, default=2.5)  # 1.0 to 5.0
     diagnostic_score = Column(Float, default=0.0)  # 0.0 to 1.0
-    mastery_probability = Column(Float, default=0.25)  # P(L0) seeded via blend: 0.70*diag + 0.30*(self_rating/5)
+    mastery_probability = Column(Float, default=0.25)  # Raw BKT P(L0) seeded via blend: 0.70*diag + 0.30*(self_rating/5)
+    decay_constant = Column(Float, default=90.0, nullable=False)  # Forgetting half/decay time constant in days
     attempts = Column(Integer, default=0)
 
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))

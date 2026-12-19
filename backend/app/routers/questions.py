@@ -89,6 +89,64 @@ async def get_questions(
     return {"items": items, "page": page, "limit": limit, "total": total}
 
 
+@router.get("/similar")
+async def search_similar_questions(
+    query: str = Query(..., min_length=2, max_length=500),
+    limit: int = Query(default=5, ge=1, le=20),
+    user: Any = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
+    """
+    Vector similarity search on `questions.embedding` using pgvector cosine distance
+    (accelerated by `ix_questions_embedding_hnsw`), safely excluding NULL embeddings.
+    """
+    from app.services.collection.embedder import TextEmbedder
+
+    q_vec = TextEmbedder.embed_text(query)
+    dialect_name = session.bind.dialect.name if session.bind is not None else "postgresql"
+    if dialect_name == "postgresql":
+        stmt = (
+            select(Question, Question.embedding.cosine_distance(q_vec).label("distance"))
+            .where(Question.embedding.isnot(None))
+            .order_by(Question.embedding.cosine_distance(q_vec))
+            .limit(limit)
+        )
+        rows = (await session.execute(stmt)).all()
+    else:
+        import math
+        q_rows = (
+            await session.execute(select(Question).where(Question.embedding.isnot(None)))
+        ).scalars().all()
+        scored_rows: list[tuple[Question, float]] = []
+        q_norm = math.sqrt(sum(float(x) * float(x) for x in q_vec)) or 1.0
+        for item in q_rows:
+            vec = item.embedding or []
+            if len(vec) != len(q_vec):
+                continue
+            v_norm = math.sqrt(sum(float(x) * float(x) for x in vec)) or 1.0
+            dot = sum(float(a) * float(b) for a, b in zip(q_vec, vec))
+            cos_sim = dot / (q_norm * v_norm)
+            scored_rows.append((item, max(0.0, 1.0 - cos_sim)))
+        scored_rows.sort(key=lambda r: r[1])
+        rows = scored_rows[:limit]
+    return {
+        "query": query,
+        "count": len(rows),
+        "items": [
+            {
+                "id": q.id,
+                "question_id": q.question_id,
+                "title": q.title,
+                "difficulty": q.difficulty,
+                "topics": q.topics or [],
+                "companies": q.companies or [],
+                "similarity": round(max(0.0, 1.0 - float(dist or 0.0)), 4),
+            }
+            for q, dist in rows
+        ],
+    }
+
+
 @router.get("/{question_id}")
 async def get_question_detail(
     question_id: str,

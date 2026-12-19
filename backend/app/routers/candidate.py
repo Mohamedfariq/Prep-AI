@@ -2,13 +2,16 @@ from datetime import datetime, timezone
 import logging
 from typing import Any
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from sqlalchemy import delete, select
+from sqlalchemy import and_, case, delete, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.postgres import get_db
 from app.models.candidate import CandidateProfile, CandidateTargetCompany, SkillProfile
 from app.models.company import Company
 from app.models.diagnostic import DiagnosticQuestion
+from app.models.interview import TechnicalInterview
+from app.models.oa import OAAttempt, OAQuestionResult, PerformanceHistory
+from app.models.skill_intelligence import CandidateAttempt, CandidateRating
 from app.models.user import User
 from app.routers.dependencies import get_current_user
 from app.schemas.candidate import (
@@ -408,41 +411,13 @@ async def get_skill_profile(
     session: AsyncSession = Depends(get_db),
 ):
     """
-    Returns the user's skill profiles across all taxonomy topics.
+    Returns the user's enhanced skill profile across all taxonomy topics,
+    preserving legacy keys while surfacing raw BKT, decayed effective mastery,
+    prerequisite-adjusted mastery, and Elo rating.
     """
-    await sync_user_taxonomy_skills(session, user.id)
+    from app.services.skill_model.profile_service import SkillIntelligenceService
 
-    res = await session.execute(
-        select(SkillProfile).where(SkillProfile.user_id == user.id).order_by(SkillProfile.category, SkillProfile.topic_name)
-    )
-    skills = res.scalars().all()
-
-    prof_res = await session.execute(
-        select(CandidateProfile).where(CandidateProfile.user_id == user.id)
-    )
-    profile = prof_res.scalars().first()
-
-    skills_data = [
-        {
-            "topic_id": s.topic_id,
-            "topic": s.topic_name,
-            "category": s.category,
-            "self_rating": s.self_rating,
-            "diagnostic_score": s.diagnostic_score,
-            "mastery_probability": s.mastery_probability,
-            "attempts": s.attempts,
-        }
-        for s in skills
-    ]
-
-    return {
-        "profile": {
-            "overall_mastery": profile.overall_mastery if profile else 0.0,
-            "accuracy": profile.accuracy if profile else 0.0,
-            "target_company": profile.target_company if profile else None,
-        },
-        "skills": skills_data,
-    }
+    return await SkillIntelligenceService.get_enhanced_skill_profile(session, user.id)
 
 
 @router.get("/performance")
@@ -450,21 +425,185 @@ async def get_performance(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
-    """Returns candidate performance summary."""
+    """Returns real PostgreSQL performance history, topic/difficulty accuracy, OA & interview history, benchmarks, and repeated mistakes."""
+    from app.services.skill_model.analytics import SkillAnalyticsService
+    from app.services.skill_model.elo import DEFAULT_CANDIDATE_RATING
+
     prof_res = await session.execute(
         select(CandidateProfile).where(CandidateProfile.user_id == user.id)
     )
     profile = prof_res.scalars().first()
 
+    # 1. Practice & Solver Attempts
+    ca_rows = (
+        await session.execute(
+            select(CandidateAttempt)
+            .where(CandidateAttempt.user_id == user.id)
+            .order_by(desc(CandidateAttempt.timestamp))
+            .limit(100)
+        )
+    ).scalars().all()
+
+    # 2. OA Question Results & OA Attempts
+    oa_q_rows = (
+        await session.execute(
+            select(OAQuestionResult, OAAttempt.company_name)
+            .select_from(OAQuestionResult)
+            .join(OAAttempt, OAAttempt.id == OAQuestionResult.attempt_id)
+            .where(OAAttempt.user_id == user.id)
+        )
+    ).all()
+
+    oa_attempts = (
+        await session.execute(
+            select(OAAttempt)
+            .where(OAAttempt.user_id == user.id)
+            .order_by(desc(OAAttempt.created_at))
+            .limit(30)
+        )
+    ).scalars().all()
+
+    # 3. Technical Interview Sessions
+    iv_rows = (
+        await session.execute(
+            select(TechnicalInterview)
+            .where(TechnicalInterview.user_id == user.id)
+            .order_by(desc(TechnicalInterview.created_at))
+            .limit(30)
+        )
+    ).scalars().all()
+
+    # 4. Unified PerformanceHistory Timeline
+    ph_rows = (
+        await session.execute(
+            select(PerformanceHistory)
+            .where(PerformanceHistory.user_id == user.id)
+            .order_by(desc(PerformanceHistory.ts))
+            .limit(50)
+        )
+    ).scalars().all()
+
+    # Compute topic & difficulty accuracy from real persisted question attempts
+    topic_accuracy: dict[str, dict[str, Any]] = {}
+    difficulty_accuracy: dict[str, dict[str, Any]] = {}
+    total_att = 0
+    total_corr = 0
+
+    def _accum(topic_name: str, diff_name: str, is_corr: bool) -> None:
+        nonlocal total_att, total_corr
+        total_att += 1
+        if is_corr:
+            total_corr += 1
+        t_key = (topic_name or "General").strip()
+        d_key = (diff_name or "Medium").strip().capitalize()
+        t_slot = topic_accuracy.setdefault(t_key, {"attempts": 0, "correct": 0, "accuracy": 0.0})
+        t_slot["attempts"] += 1
+        if is_corr:
+            t_slot["correct"] += 1
+        d_slot = difficulty_accuracy.setdefault(d_key, {"attempts": 0, "correct": 0, "accuracy": 0.0})
+        d_slot["attempts"] += 1
+        if is_corr:
+            d_slot["correct"] += 1
+
+    for ca in ca_rows:
+        _accum(ca.topic, ca.difficulty, bool(ca.correct))
+    for oa_q, _ in oa_q_rows:
+        _accum(oa_q.topic, oa_q.difficulty, bool(oa_q.is_correct))
+
+    for slot in topic_accuracy.values():
+        slot["accuracy"] = round((slot["correct"] / slot["attempts"]) * 100.0, 1) if slot["attempts"] else 0.0
+    for slot in difficulty_accuracy.values():
+        slot["accuracy"] = round((slot["correct"] / slot["attempts"]) * 100.0, 1) if slot["attempts"] else 0.0
+
+    # Elo rating & analytics
+    cr = (
+        await session.execute(
+            select(CandidateRating).where(CandidateRating.user_id == user.id, CandidateRating.topic_id.is_(None))
+        )
+    ).scalars().first()
+    elo_rating = round(float(cr.rating), 1) if cr else DEFAULT_CANDIDATE_RATING
+    benchmarks = await SkillAnalyticsService.get_time_benchmarks(session, user.id)
+    repeated_mistakes = await SkillAnalyticsService.get_repeated_mistakes(session, user.id, min_occurrences=3)
+
+    overall_accuracy = (
+        round((total_corr / total_att) * 100.0, 1)
+        if total_att > 0
+        else (round(float(profile.accuracy), 1) if profile and profile.accuracy else 0.0)
+    )
+
+    score_trend = [
+        {
+            "id": p.id,
+            "date": p.ts.strftime("%b %d") if p.ts else "",
+            "timestamp": p.ts.isoformat() if p.ts else None,
+            "event_type": p.event_type,
+            "company": p.company_id or "General",
+            "topic_id": p.topic_id,
+            "score": round(float(p.score or 0.0), 1),
+            "accuracy": round(float(p.accuracy or 0.0), 1),
+            "time_spent_seconds": int(p.time_spent_seconds or 0),
+            "details": p.details or {},
+        }
+        for p in reversed(ph_rows)
+    ]
+
     return {
         "summary": {
             "overall_mastery": profile.overall_mastery if profile else 0.0,
-            "accuracy": profile.accuracy if profile else 0.0,
-            "questions_attempted": profile.questions_attempted if profile else 0,
-            "questions_solved": profile.questions_solved if profile else 0,
+            "accuracy": overall_accuracy,
+            "attempts": total_att or (profile.questions_attempted if profile else 0),
+            "correct": total_corr or (profile.questions_solved if profile else 0),
+            "questions_attempted": max(total_att, profile.questions_attempted if profile else 0),
+            "questions_solved": max(total_corr, profile.questions_solved if profile else 0),
             "current_streak": profile.current_streak if profile else 0,
+            "elo_rating": elo_rating,
+            "oa_count": len(oa_attempts),
+            "interview_count": len(iv_rows),
         },
-        "topic_accuracy": {},
-        "difficulty_accuracy": {},
-        "recent_attempts": [],
+        "topic_accuracy": topic_accuracy,
+        "difficulty_accuracy": difficulty_accuracy,
+        "benchmarks": benchmarks,
+        "repeated_mistakes": repeated_mistakes,
+        "score_trend": score_trend,
+        "recent_attempts": [
+            {
+                "id": ca.id,
+                "question_id": ca.question_id,
+                "company": ca.company or "General",
+                "topic": ca.topic,
+                "difficulty": ca.difficulty,
+                "correct": bool(ca.correct),
+                "time_taken": float(ca.time_taken or 0.0),
+                "source_type": ca.source_type,
+                "timestamp": ca.timestamp.isoformat() if ca.timestamp else None,
+            }
+            for ca in ca_rows[:30]
+        ],
+        "oa_history": [
+            {
+                "id": oa.id,
+                "company_name": oa.company_name or oa.company_id or "Standard Mock",
+                "status": oa.status,
+                "score": round(float(oa.score or 0.0), 1),
+                "total_possible_score": round(float(oa.total_possible_score or 100.0), 1),
+                "accuracy": round(float(oa.accuracy or 0.0), 1),
+                "time_spent_seconds": int(oa.time_spent_seconds or 0),
+                "created_at": oa.created_at.isoformat() if oa.created_at else None,
+            }
+            for oa in oa_attempts
+        ],
+        "interview_history": [
+            {
+                "id": iv.id,
+                "company_name": iv.company_name or iv.company_id or "Technical Interview",
+                "round_name": iv.round_name or "Technical Round",
+                "round_type": iv.round_type,
+                "difficulty_level": iv.difficulty_level,
+                "status": iv.status,
+                "overall_score": round(float(iv.overall_score or 0.0), 1),
+                "question_count": int(iv.question_count or 0),
+                "created_at": iv.created_at.isoformat() if iv.created_at else None,
+            }
+            for iv in iv_rows
+        ],
     }

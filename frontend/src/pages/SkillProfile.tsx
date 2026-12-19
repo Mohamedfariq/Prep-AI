@@ -79,54 +79,59 @@ export function SkillProfile() {
   if (loading) return <LoadingState />;
 
   return (
-    <div className="space-y-4 max-w-5xl pb-12">
-      <section className="card p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-extrabold text-ink dark:text-white">Skill Mastery Profile</h1>
-          <p className="mt-1 text-xs sm:text-sm text-[#60708d] dark:text-slate-400">
+    <div className="space-y-6 w-full min-w-0 pb-16">
+      <section className="rounded-3xl bg-white/[0.02] backdrop-blur-xl border border-white/[0.06] p-6 sm:p-8 relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full bg-[#8B5CF6]/10 blur-3xl pointer-events-none"></div>
+        <div className="relative z-10">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-zinc-300 font-mono text-[11px] mb-3">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#8B5CF6]"></span>
+            BKT Mastery Model
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-light text-zinc-100 tracking-tight font-display">Skill Mastery Profile</h1>
+          <p className="mt-1.5 text-xs sm:text-sm text-zinc-400 font-light">
             Bayesian Knowledge Tracing (BKT) topic mastery initialized by self-rating and 15-question diagnostic calibration.
           </p>
         </div>
         <button
           onClick={openDiagnostic}
-          className="primary-btn text-xs py-2 px-3.5 flex items-center gap-2 whitespace-nowrap self-start md:self-auto"
+          className="primary-btn relative z-10 py-2.5 px-4 text-xs whitespace-nowrap self-start md:self-auto"
         >
           <Award className="h-4 w-4" /> Take Diagnostic Quiz (15 Qs)
         </button>
       </section>
 
       {/* Summary KPI Bar */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="soft-card p-4">
-          <span className="text-[11px] font-semibold text-[#60708d] dark:text-slate-400 uppercase tracking-wider">Overall BKT Mastery</span>
-          <div className="mt-1.5 text-2xl font-black text-brand dark:text-[#818cf8]">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="rounded-3xl bg-white/[0.02] border border-white/[0.06] p-5">
+          <span className="text-[11px] font-mono text-zinc-500 uppercase tracking-widest">Overall BKT Mastery</span>
+          <div className="mt-2.5 text-3xl font-light text-[#C4B5FD] font-mono tabular-nums">
             {Math.round((profileSummary?.overall_mastery || 0) * 100)}%
           </div>
         </div>
-        <div className="soft-card p-4">
-          <span className="text-[11px] font-semibold text-[#60708d] dark:text-slate-400 uppercase tracking-wider">Diagnostic Accuracy</span>
-          <div className="mt-1.5 text-2xl font-black text-emerald-600 dark:text-emerald-400">
+        <div className="rounded-3xl bg-white/[0.02] border border-white/[0.06] p-5">
+          <span className="text-[11px] font-mono text-zinc-500 uppercase tracking-widest">Diagnostic Accuracy</span>
+          <div className="mt-2.5 text-3xl font-light text-emerald-300 font-mono tabular-nums">
             {profileSummary?.accuracy ? `${profileSummary.accuracy}%` : 'Not Taken'}
           </div>
         </div>
-        <div className="soft-card p-4">
-          <span className="text-[11px] font-semibold text-[#60708d] dark:text-slate-400 uppercase tracking-wider">Target Company</span>
-          <div className="mt-1.5 text-2xl font-black capitalize text-slate-800 dark:text-white">
+        <div className="rounded-3xl bg-white/[0.02] border border-white/[0.06] p-5">
+          <span className="text-[11px] font-mono text-zinc-500 uppercase tracking-widest">Target Company</span>
+          <div className="mt-2.5 text-3xl font-light capitalize text-zinc-100 font-display">
             {profileSummary?.target_company || 'Unset'}
           </div>
         </div>
       </div>
 
       {/* Category Tabs */}
-      <div className="flex gap-1.5 border-b border-line dark:border-[#1e293b] pb-2">
+      <div className="flex gap-2 border-b border-white/[0.06] pb-3">
         {categories.map((cat) => (
           <button
             key={cat}
             onClick={() => setSelectedCategory(cat)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-all ${
               selectedCategory === cat
-                ? 'bg-brand text-white shadow-sm'
-                : 'text-[#60708d] dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1e293b]'
+                ? 'bg-zinc-100 text-[#08090C]'
+                : 'bg-white/[0.03] border border-white/[0.08] text-zinc-400 hover:text-white hover:bg-white/[0.06]'
             }`}
           >
             {cat}
@@ -135,28 +140,28 @@ export function SkillProfile() {
       </div>
 
       {/* Skill List */}
-      <div className="soft-card p-5">
+      <div className="rounded-3xl bg-white/[0.02] backdrop-blur-xl border border-white/[0.06] p-6 sm:p-8">
         <div className="space-y-4">
           {filteredSkills.map((skill) => {
             const mastery = Math.round((skill.mastery_probability || 0) * 100);
             return (
-              <div key={skill.topic_id || skill.topic} className="space-y-1">
+              <div key={skill.topic_id || skill.topic} className="space-y-1.5">
                 <div className="flex justify-between items-center text-xs sm:text-sm">
                   <div>
-                    <span className="font-bold text-[#0f172a] dark:text-white">{skill.topic}</span>
-                    <span className="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#1e293b] text-slate-600 dark:text-slate-300">
+                    <span className="font-medium text-zinc-100">{skill.topic}</span>
+                    <span className="ml-2 text-[10px] px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-zinc-400 font-mono">
                       {skill.category}
                     </span>
                   </div>
-                  <div className="text-xs text-[#60708d] dark:text-slate-400">
-                    <span className="font-semibold text-brand dark:text-[#818cf8]">{mastery}% Mastery</span>
-                    <span className="mx-1.5">•</span>
+                  <div className="text-xs text-zinc-500 font-mono">
+                    <span className="font-medium text-[#C4B5FD]">{mastery}% Mastery</span>
+                    <span className="mx-1.5 text-zinc-700">•</span>
                     <span>Self-Rate: {skill.self_rating || 2.5}/5</span>
                   </div>
                 </div>
-                <div className="h-2 rounded-full bg-[#eef2f7] dark:bg-[#1e293b] overflow-hidden">
+                <div className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-brand dark:bg-[#6366f1] transition-all duration-500"
+                    className="h-full rounded-full bg-[#8B5CF6] transition-all duration-500"
                     style={{ width: `${mastery}%` }}
                   />
                 </div>
@@ -164,25 +169,25 @@ export function SkillProfile() {
             );
           })}
           {!filteredSkills.length && (
-            <p className="text-muted dark:text-slate-400 text-center py-6 text-xs">No skills found in this category.</p>
+            <p className="text-zinc-500 text-center py-6 text-xs">No skills found in this category.</p>
           )}
         </div>
       </div>
 
       {/* Diagnostic Modal */}
       {showDiagnostic && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-[#0e1424] dark:border dark:border-[#1e293b] rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl">
-            <div className="p-4 sm:p-5 border-b border-line dark:border-[#1e293b] flex justify-between items-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4 overflow-y-auto">
+          <div className="bg-[#0E1015] border border-white/[0.08] rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-white/[0.06] flex justify-between items-center bg-white/[0.02]">
               <div>
-                <h3 className="text-lg font-bold text-ink dark:text-white">15-Question Initial Diagnostic Assessment</h3>
-                <p className="text-xs text-[#60708d] dark:text-slate-400 mt-0.5">
+                <h3 className="text-lg font-medium text-zinc-100 font-display">15-Question Initial Diagnostic Assessment</h3>
+                <p className="text-xs text-zinc-500 mt-0.5">
                   Calibrate your prior Bayesian mastery across DSA and CS fundamentals.
                 </p>
               </div>
               <button
                 onClick={() => setShowDiagnostic(false)}
-                className="text-gray-400 hover:text-gray-600 dark:hover:text-white text-base font-bold p-1"
+                className="text-zinc-400 hover:text-white text-base font-medium p-1.5 rounded-lg hover:bg-white/[0.06] transition"
               >
                 ✕
               </button>
@@ -190,46 +195,46 @@ export function SkillProfile() {
 
             <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
               {quizLoading ? (
-                <div className="py-12 text-center text-[#60708d] dark:text-slate-400 text-xs">Loading questions...</div>
+                <div className="py-12 text-center text-zinc-400 text-xs">Loading questions...</div>
               ) : quizResult ? (
                 <div className="space-y-3.5 text-center py-5">
-                  <div className="w-14 h-14 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 rounded-full flex items-center justify-center mx-auto">
+                  <div className="w-14 h-14 bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 rounded-full flex items-center justify-center mx-auto">
                     <CheckCircle2 className="h-7 w-7" />
                   </div>
-                  <h4 className="text-xl font-black text-ink dark:text-white">Assessment Complete!</h4>
-                  <p className="text-slate-600 dark:text-slate-300 text-xs sm:text-sm">
-                    Accuracy: <b>{quizResult.accuracy_percentage}%</b> ({quizResult.correct_count} / {quizResult.total_questions} correct)
+                  <h4 className="text-xl font-medium text-zinc-100 font-display">Assessment Complete!</h4>
+                  <p className="text-zinc-300 text-xs sm:text-sm">
+                    Accuracy: <b className="text-emerald-400">{quizResult.accuracy_percentage}%</b> ({quizResult.correct_count} / {quizResult.total_questions} correct)
                   </p>
-                  <p className="text-xs text-[#60708d] dark:text-slate-400">
+                  <p className="text-xs text-zinc-500">
                     Your topic priors have been calibrated using the 70/30 diagnostic + self-rating formula.
                   </p>
                   <button
                     onClick={() => setShowDiagnostic(false)}
-                    className="primary-btn mt-3 inline-block text-xs py-2 px-4"
+                    className="primary-btn mt-3 py-2 px-4 text-xs inline-block"
                   >
-                    Done & View Updated Profile
+                    Done &amp; View Updated Profile
                   </button>
                 </div>
               ) : (
                 <div className="space-y-4">
                   {questions.map((q, qIndex) => (
-                    <div key={q.id} className="p-3.5 rounded-xl border border-line dark:border-[#1e293b] bg-slate-50/50 dark:bg-[#11192e] space-y-2.5">
+                    <div key={q.id} className="p-4 rounded-2xl border border-white/[0.06] bg-white/[0.03] space-y-3">
                       <div className="flex items-start justify-between gap-2">
-                        <span className="font-bold text-xs sm:text-sm text-[#0f172a] dark:text-white">
+                        <span className="font-medium text-xs sm:text-sm text-zinc-100">
                           {qIndex + 1}. {q.question}
                         </span>
-                        <span className="text-[9px] font-semibold uppercase px-2 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-[#18233f] dark:text-[#818cf8] whitespace-nowrap">
+                        <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-md bg-[#8B5CF6]/15 border border-[#8B5CF6]/25 text-[#C4B5FD] whitespace-nowrap">
                           {q.topic_name}
                         </span>
                       </div>
-                      <div className="space-y-1.5">
+                      <div className="space-y-2">
                         {q.options.map((opt, optIndex) => (
                           <label
                             key={optIndex}
-                            className={`flex items-center gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition ${
+                            className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
                               answers[q.id] === optIndex
-                                ? 'border-brand bg-brand/5 dark:bg-brand/15 text-brand dark:text-[#818cf8] font-semibold'
-                                : 'border-line dark:border-[#1e293b] bg-white dark:bg-[#162038] hover:bg-slate-50 dark:hover:bg-[#1c2844] text-slate-700 dark:text-slate-200'
+                                ? 'border-[#8B5CF6]/60 bg-[#8B5CF6]/15 text-zinc-100 font-medium'
+                                : 'border-white/[0.06] bg-[#08090C]/70 hover:border-white/[0.14] text-zinc-300'
                             }`}
                           >
                             <input
@@ -237,7 +242,7 @@ export function SkillProfile() {
                               name={q.id}
                               checked={answers[q.id] === optIndex}
                               onChange={() => setAnswers({ ...answers, [q.id]: optIndex })}
-                              className="accent-brand"
+                              className="accent-[#8B5CF6]"
                             />
                             <span>{opt}</span>
                           </label>
@@ -250,16 +255,16 @@ export function SkillProfile() {
             </div>
 
             {!quizResult && !quizLoading && (
-              <div className="p-3 sm:p-4 border-t border-line dark:border-[#1e293b] bg-slate-50 dark:bg-[#0b101f] flex justify-between items-center">
-                <span className="text-xs text-[#60708d] dark:text-slate-400">
-                  Answered: {Object.keys(answers).length} of {questions.length}
+              <div className="p-3.5 sm:p-4 border-t border-white/[0.06] bg-white/[0.02] flex justify-between items-center">
+                <span className="text-xs text-zinc-400">
+                  Answered: <b className="text-zinc-100">{Object.keys(answers).length}</b> of <b className="text-zinc-100">{questions.length}</b>
                 </span>
                 <button
                   onClick={submitDiagnostic}
                   disabled={Object.keys(answers).length === 0}
-                  className="primary-btn text-xs py-1.5 px-3.5"
+                  className="primary-btn py-2 px-4 text-xs disabled:opacity-40"
                 >
-                  Submit & Calibrate Mastery
+                  Submit &amp; Calibrate Mastery
                 </button>
               </div>
             )}

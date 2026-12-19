@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     groq_api_key: str | None = None
     openai_api_key: str | None = None
 
+    # GitHub API Token for Permitted Data Collection (Module 19)
+    github_token: str | None = None
+
     model_config = SettingsConfigDict(
         env_file=[
             Path(__file__).resolve().parents[2] / ".env",

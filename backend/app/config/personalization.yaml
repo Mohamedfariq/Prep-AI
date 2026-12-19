@@ -1,0 +1,146 @@
+# HireAdapt / Smart Prep Personalization Configuration (Modules 9, 10, & 18)
+# Used by PostgresRecommender, Unified Personalization Engine, Preparation Planner, and Ablation Evaluator.
+
+recommendation:
+  weights:
+    w1_company_relevance: 0.28
+    w2_skill_gap: 0.30
+    w3_difficulty_suitability: 0.16
+    w4_frequency: 0.12
+    w5_recency: 0.08
+    w6_novelty: 0.06
+
+  thresholds:
+    weak_mastery_threshold: 0.55
+    strong_mastery_threshold: 0.80
+    forgetting_urgency_days: 14.0
+    elo_easy_max: 1120.0
+    elo_hard_min: 1380.0
+    elo_spread: 350.0
+    repeated_mistake_bonus: 0.12
+
+  mmr:
+    enabled: true
+    lambda_mult: 0.70
+
+  time_budget:
+    default_daily_minutes: 60
+    min_daily_minutes: 15
+    max_daily_minutes: 360
+    estimated_minutes_by_difficulty:
+      Easy: 15
+      Medium: 30
+      Hard: 50
+
+  limits:
+    sql_candidate_limit: 400
+    default_recommendation_count: 10
+    max_recommendation_count: 30
+
+  cold_start:
+    default_mastery: 0.35
+    min_attempts_for_history: 3
+    target_difficulty: "Easy"
+    prioritize_fundamentals: true
+    fundamental_topics:
+      - "arrays"
+      - "strings"
+      - "hashing"
+      - "two-pointers"
+      - "trees"
+      - "dbms-core"
+
+planner:
+  default_weekly_hours: 10.0
+  min_weekly_hours: 2.0
+  max_weekly_hours: 60.0
+  default_plan_weeks: 4
+  stalled_boost_multiplier: 1.30
+  stalled_mastery_delta_threshold: 0.03
+  stalled_min_attempts: 2
+  stalled_window_days: 14
+  strong_mastery_threshold: 0.85
+  min_strong_topic_share: 0.08
+  borrow_fraction_from_strong: 0.45
+  material_readiness_delta: 4.0
+  material_budget_delta_hours: 2.0
+  weekly_regeneration_days: 7
+  stage_weights:
+    fundamentals: 0.30
+    company_oa: 0.25
+    technical_interview: 0.30
+    mock_assessments: 0.15
+
+ablation:
+  default_mode: "full"
+  modes:
+    full:
+      description: "Full multi-factor hybrid recommender with MMR diversity & greedy knapsack"
+      mmr_enabled: true
+      weights:
+        w1_company_relevance: 0.28
+        w2_skill_gap: 0.30
+        w3_difficulty_suitability: 0.16
+        w4_frequency: 0.12
+        w5_recency: 0.08
+        w6_novelty: 0.06
+    no_company_relevance:
+      description: "Ablation removing company topic & company match relevance (w1 = 0)"
+      mmr_enabled: true
+      weights:
+        w1_company_relevance: 0.00
+        w2_skill_gap: 0.38
+        w3_difficulty_suitability: 0.22
+        w4_frequency: 0.18
+        w5_recency: 0.12
+        w6_novelty: 0.10
+    no_skill_gap:
+      description: "Ablation removing candidate BKT/decayed skill gap & mistakes (w2 = 0)"
+      mmr_enabled: true
+      weights:
+        w1_company_relevance: 0.40
+        w2_skill_gap: 0.00
+        w3_difficulty_suitability: 0.22
+        w4_frequency: 0.18
+        w5_recency: 0.12
+        w6_novelty: 0.08
+    no_difficulty_fit:
+      description: "Ablation removing Elo difficulty calibration (w3 = 0)"
+      mmr_enabled: true
+      weights:
+        w1_company_relevance: 0.34
+        w2_skill_gap: 0.36
+        w3_difficulty_suitability: 0.00
+        w4_frequency: 0.14
+        w5_recency: 0.10
+        w6_novelty: 0.06
+    no_frequency_recency:
+      description: "Ablation removing question frequency & recency signals (w4 = w5 = 0)"
+      mmr_enabled: true
+      weights:
+        w1_company_relevance: 0.35
+        w2_skill_gap: 0.37
+        w3_difficulty_suitability: 0.20
+        w4_frequency: 0.00
+        w5_recency: 0.00
+        w6_novelty: 0.08
+    no_mmr:
+      description: "Ablation disabling MMR diversity reranking while keeping full scoring"
+      mmr_enabled: false
+      weights:
+        w1_company_relevance: 0.28
+        w2_skill_gap: 0.30
+        w3_difficulty_suitability: 0.16
+        w4_frequency: 0.12
+        w5_recency: 0.08
+        w6_novelty: 0.06
+    simple_baseline:
+      description: "Simple popularity baseline ranking solely by frequency without skill, Elo, or MMR"
+      mmr_enabled: false
+      weights:
+        w1_company_relevance: 0.20
+        w2_skill_gap: 0.00
+        w3_difficulty_suitability: 0.00
+        w4_frequency: 0.80
+        w5_recency: 0.00
+        w6_novelty: 0.00

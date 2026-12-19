@@ -1,7 +1,7 @@
-import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AuthShell, OAuthPlaceholders } from '../components/AuthShell';
+import { AuthShell } from '../components/AuthShell';
 import { useAuth } from '../context/AuthContext';
 
 export function Login() {
@@ -30,88 +30,87 @@ export function Login() {
 
   return (
     <AuthShell>
-      <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-ink dark:text-white">Welcome back</h2>
-      <p className="mt-1 text-xs sm:text-sm text-[#4f5667] dark:text-slate-400">
-        Enter your credentials or university SSO to access your dashboard
-      </p>
-
-      <div className="mt-4">
-        <OAuthPlaceholders />
+      <div className="mb-6">
+        <h3 className="font-display text-xl sm:text-2xl font-normal text-white tracking-tight">Welcome back, Candidate</h3>
+        <p className="text-xs sm:text-sm text-[#A1A1AA] font-light mt-1">
+          Sign in with your email and password to access your workspace
+        </p>
       </div>
 
-      <div className="my-4 flex items-center gap-3 text-xs text-[#64748b] dark:text-slate-500">
-        <span className="h-px flex-1 bg-line dark:bg-[#1e293b]" />
-        or continue with email
-        <span className="h-px flex-1 bg-line dark:bg-[#1e293b]" />
-      </div>
-
-      <form className="space-y-3.5" onSubmit={submit}>
-        <label className="block">
-          <span className="text-xs font-semibold uppercase tracking-wider text-[#60708d] dark:text-slate-300">
-            Email Address
-          </span>
-          <span className="input-shell mt-1.5 py-2 px-3 text-sm">
-            <Mail className="h-4 w-4 shrink-0 text-[#64748b] dark:text-slate-400" />
+      <form className="space-y-4" onSubmit={submit}>
+        <div>
+          <label className="block text-xs font-medium text-[#A1A1AA] mb-1.5" htmlFor="login-email">
+            College or Personal Email
+          </label>
+          <div className="relative flex items-center">
+            <Mail className="absolute left-3.5 text-[#71717A] h-4 w-4 pointer-events-none" />
             <input
+              id="login-email"
               autoComplete="email"
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(e) => setEmail(e.target.value)}
               required
+              type="email"
               placeholder="candidate@campus.edu"
-              className="text-sm"
+              className="w-full h-11 pl-10 pr-3 rounded-xl bg-white/[0.03] border border-white/[0.08] text-white text-sm placeholder:text-[#71717A] focus:outline-none focus:border-[#8B5CF6] focus:bg-white/[0.05] transition-all"
             />
-          </span>
-        </label>
+          </div>
+        </div>
 
-        <label className="block">
-          <span className="text-xs font-semibold uppercase tracking-wider text-[#60708d] dark:text-slate-300">
+        <div>
+          <label className="block text-xs font-medium text-[#A1A1AA] mb-1.5" htmlFor="login-password">
             Password
-          </span>
-          <span className="input-shell mt-1.5 py-2 px-3 text-sm">
-            <LockKeyhole className="h-4 w-4 shrink-0 text-[#64748b] dark:text-slate-400" />
+          </label>
+          <div className="relative flex items-center">
+            <Lock className="absolute left-3.5 text-[#71717A] h-4 w-4 pointer-events-none" />
             <input
+              id="login-password"
               autoComplete="current-password"
               type={showPassword ? 'text' : 'password'}
               value={password}
-              onChange={(event) => setPassword(event.target.value)}
+              onChange={(e) => setPassword(e.target.value)}
               required
               placeholder="••••••••••••"
-              className="text-sm"
+              className="w-full h-11 pl-10 pr-10 rounded-xl bg-white/[0.03] border border-white/[0.08] text-white text-sm placeholder:text-[#71717A] focus:outline-none focus:border-[#8B5CF6] focus:bg-white/[0.05] transition-all"
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="text-[#64748b] hover:text-slate-900 dark:text-slate-400 dark:hover:text-white focus:outline-none"
+              className="absolute right-3.5 text-[#71717A] hover:text-zinc-200 flex items-center justify-center transition-colors"
               tabIndex={-1}
             >
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
-          </span>
-        </label>
+          </div>
+        </div>
 
-        <div className="flex items-center justify-between gap-2 text-xs font-medium pt-0.5">
-          <label className="flex items-center gap-2 text-[#475569] dark:text-slate-300 cursor-pointer">
+        <div className="flex items-center justify-between pt-1">
+          <label className="inline-flex items-center gap-2 cursor-pointer">
             <input
-              className="h-4 w-4 rounded accent-brand"
               type="checkbox"
               checked={remember}
-              onChange={(event) => setRemember(event.target.checked)}
+              onChange={(e) => setRemember(e.target.checked)}
+              className="w-4 h-4 rounded bg-white/[0.04] border-white/[0.12] text-[#8B5CF6] focus:ring-[#8B5CF6]/20 accent-[#8B5CF6]"
             />
-            Remember for 30 days
+            <span className="text-xs text-[#A1A1AA]">Remember device for 30 days</span>
           </label>
-          <button className="text-brand hover:underline dark:text-[#818cf8]" type="button">
+          <a href="#forgot" className="text-xs text-[#A78BFA] hover:text-white font-medium transition-colors">
             Forgot password?
-          </button>
+          </a>
         </div>
 
         {error && (
-          <p className="rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-400">
+          <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300">
             {error}
           </p>
         )}
 
-        <button className="primary-btn w-full py-2.5 text-sm font-semibold mt-1" disabled={loading}>
-          <span>{loading ? 'Signing in...' : 'Sign In to PrepAI'}</span>
+        <button
+          className="w-full h-11 mt-2 rounded-xl bg-zinc-100 hover:bg-white text-[#08090C] font-semibold flex items-center justify-center gap-2 shadow-sm transition-all duration-150 active:scale-[0.99] disabled:opacity-50"
+          type="submit"
+          disabled={loading}
+        >
+          <span>{loading ? 'Authenticating...' : 'Sign In to PrepAI'}</span>
           <ArrowRight className="h-4 w-4" />
         </button>
       </form>

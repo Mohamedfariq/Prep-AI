@@ -1,12 +1,15 @@
 import json
+import os
 from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.postgres import Base, engine, AsyncSessionLocal
 from app.models import Company, DiagnosticQuestion
-from app.models.user import User
 from app.models.candidate import CandidateProfile, SkillProfile, CandidateTargetCompany
+from app.models.collection import InterviewExperience, RawDocument, SourceRegistry
+from app.models.user import User
+from app.services.collection.service import CollectionService
 
 
 INITIAL_COMPANIES = [
@@ -43,9 +46,27 @@ INITIAL_COMPANIES = [
 ]
 
 
+from sqlalchemy import select, text
+
 async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # Migrate existing questions table for Module 19 provenance fields
+        await conn.execute(text("""
+            ALTER TABLE questions 
+                ADD COLUMN IF NOT EXISTS source_id VARCHAR(100),
+                ADD COLUMN IF NOT EXISTS raw_document_id VARCHAR(255),
+                ADD COLUMN IF NOT EXISTS confidence DOUBLE PRECISION DEFAULT 1.0,
+                ADD COLUMN IF NOT EXISTS key_points JSON DEFAULT '[]',
+                ADD COLUMN IF NOT EXISTS follow_up_tree JSON DEFAULT '{}'
+        """))
+        
+        await conn.execute(text("""
+            ALTER TABLE interview_experiences
+                ADD COLUMN IF NOT EXISTS user_id VARCHAR(36),
+                ADD COLUMN IF NOT EXISTS user_trust_score DOUBLE PRECISION DEFAULT 0.75,
+                ADD COLUMN IF NOT EXISTS matched_question_ids JSON DEFAULT '[]'
+        """))
 
     # Seed diagnostic questions and companies if not present
     async with AsyncSessionLocal() as session:
@@ -80,4 +101,28 @@ async def init_db() -> None:
                 )
                 session.add(company)
 
+        # Seed optional demo user only when explicitly configured via environment variables
+        demo_email = (os.getenv("DEMO_USER_EMAIL") or "").strip().lower()
+        demo_password = os.getenv("DEMO_USER_PASSWORD") or ""
+        if demo_email and demo_password:
+            user_res = await session.execute(select(User).where(User.email == demo_email).limit(1))
+            if not user_res.scalars().first():
+                from app.utils.security import hash_password
+                demo_user = User(
+                    name=os.getenv("DEMO_USER_NAME", "Demo Candidate"),
+                    email=demo_email,
+                    password_hash=hash_password(demo_password),
+                    graduation_year=2025,
+                    branch="Computer Science & Engineering",
+                )
+                session.add(demo_user)
+                await session.flush()
+                demo_profile = CandidateProfile(
+                    user_id=demo_user.id,
+                    bio="Exploring PrepAI placement intelligence.",
+                    target_company="Amazon",
+                )
+                session.add(demo_profile)
+
+        await CollectionService.seed_default_sources(session)
         await session.commit()

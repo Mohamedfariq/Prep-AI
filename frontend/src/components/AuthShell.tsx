@@ -1,136 +1,129 @@
-import { BarChart3, BrainCircuit, Github, Landmark, TerminalSquare, Zap } from 'lucide-react';
+import { Activity, BrainCircuit, CheckCircle2, TerminalSquare, Zap } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
-import { ThemeToggle } from './ThemeToggle';
 
 export function AuthShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const isRegister = location.pathname.includes('register');
 
   return (
-    <main className="prepai-bg relative flex min-h-screen items-center justify-center p-4 sm:p-6 transition-colors duration-200">
-      {/* Moon / Sun toggle in top right corner of the site */}
-      <div className="fixed right-5 top-5 z-50">
-        <ThemeToggle />
-      </div>
+    <main className="relative flex min-h-screen w-full items-center justify-center p-6 sm:p-10 lg:p-14 overflow-hidden bg-[#08090C] text-zinc-100 selection:bg-[#8B5CF6]/30 selection:text-white">
+      {/* Ambient Glacial Radial Glows */}
+      <div className="pointer-events-none absolute -top-40 -left-40 w-[680px] h-[680px] rounded-full bg-[radial-gradient(circle,rgba(139,92,246,0.12)_0%,rgba(56,189,248,0.04)_45%,transparent_70%)] blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-48 -right-32 w-[620px] h-[620px] rounded-full bg-[radial-gradient(circle,rgba(56,189,248,0.08)_0%,rgba(139,92,246,0.05)_45%,transparent_70%)] blur-3xl" />
+      <div className="pointer-events-none absolute inset-0 opacity-[0.06] bg-[radial-gradient(#94A3B8_1px,transparent_1px)] [background-size:24px_24px]" />
 
-      <section className="grid w-full max-w-[1100px] overflow-hidden rounded-2xl bg-white transition-colors duration-200 shadow-[0_20px_50px_rgba(15,27,45,0.12)] dark:border dark:border-[#1e293b] dark:bg-[#0d1424] dark:shadow-[0_20px_50px_rgba(0,0,0,0.65)] lg:grid-cols-[1.1fr_1fr]">
-        <div className="dot-grid flex flex-col justify-center p-6 sm:p-8 lg:p-10 transition-colors duration-200 dark:border-r dark:border-[#1e293b]">
-          <div className="mb-6 flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand text-white shadow-subtle dark:shadow-[0_0_15px_rgba(99,102,241,0.35)]">
-              <Zap className="h-5 w-5 fill-white" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl font-extrabold text-ink dark:text-white">PrepAI</h1>
-                <span className="rounded-md bg-[#ddd8ff] px-2 py-0.5 text-xs font-bold tracking-wide text-[#17107c] dark:bg-[#201c59] dark:text-[#a5b4fc]">
-                  INTELLIGENCE
-                </span>
+      {/* Seamless Split Layout */}
+      <div className="relative z-10 w-full max-w-6xl flex flex-col lg:flex-row items-stretch gap-12 lg:gap-16">
+        {/* LEFT: Brand & Intelligence Showcase Panel (52%) */}
+        <div className="w-full lg:w-[52%] flex flex-col justify-between py-2">
+          <div>
+            {/* Top Badge & Identity */}
+            <div className="flex items-center gap-3.5 mb-10">
+              <div className="w-10 h-10 rounded-xl bg-white/[0.04] backdrop-blur-xl text-white flex items-center justify-center border border-white/[0.08]">
+                <Zap className="h-5 w-5 text-white" />
               </div>
-              <p className="text-xs text-[#60708d] dark:text-slate-400">Engineering Campus Placement OS</p>
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <span className="font-display text-lg text-white tracking-tight font-medium">PrepAI</span>
+                  <span className="px-2 py-0.5 rounded-full bg-white/[0.04] text-[#A1A1AA] border border-white/[0.08] font-mono text-[10px] uppercase tracking-widest font-medium">
+                    Intelligence
+                  </span>
+                </div>
+                <p className="font-mono text-xs text-zinc-500 tracking-wide">Engineering Campus Placement OS</p>
+              </div>
             </div>
-          </div>
 
-          <div className="mb-4 inline-flex w-fit items-center gap-2 rounded-full bg-[#edf4ff] px-3.5 py-1 text-xs font-semibold text-[#171bd6] dark:border dark:border-[#1e293b] dark:bg-[#131d38] dark:text-[#818cf8]">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            Comprehensive Placement OS • 2024-2025 Season
-          </div>
+            {/* Headline & Core Promise */}
+            <div className="space-y-5 max-w-xl">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.03] backdrop-blur-xl border border-white/[0.08] text-[#A1A1AA] text-xs font-normal tracking-wide">
+                <CheckCircle2 className="h-3.5 w-3.5 text-[#A78BFA]" />
+                Comprehensive Placement OS • 2024–2025 Season
+              </div>
+              <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.75rem] text-white tracking-tight font-light leading-[1.15]">
+                Master Company Placements from OAs to{' '}
+                <span className="font-normal bg-gradient-to-r from-[#C4B5FD] via-[#8B5CF6] to-[#38BDF8] bg-clip-text text-transparent">
+                  Final Interviews.
+                </span>
+              </h1>
+              <p className="text-[15px] text-[#A1A1AA] font-light leading-relaxed">
+                Holistic company-specific intelligence covering Online Assessments, Live Coding Interviews, System Design, and Behavioral Rounds tailored for engineering candidates.
+              </p>
+            </div>
 
-          <h2 className="text-2xl font-extrabold leading-tight tracking-tight text-ink dark:text-white sm:text-3xl">
-            Master Company Placements from OAs to <span className="text-brand dark:text-[#818cf8]">Final Interviews.</span>
-          </h2>
-          <p className="mt-3 text-sm leading-relaxed text-[#4f5667] dark:text-slate-300">
-            Holistic company-specific intelligence covering Online Assessments, Live Coding Interviews, System Design, and Behavioral Rounds tailored for engineering candidates.
-          </p>
+            {/* Feature Highlights / Value Props */}
+            <div className="mt-10 space-y-3 max-w-xl">
+              <div className="p-4 rounded-2xl bg-white/[0.03] backdrop-blur-xl border border-white/[0.08] flex items-start gap-4 transition-all duration-300 hover:bg-white/[0.05] hover:border-white/[0.14]">
+                <div className="w-9 h-9 rounded-lg bg-[#8B5CF6]/10 border border-[#8B5CF6]/20 flex items-center justify-center text-[#A78BFA] shrink-0 mt-0.5">
+                  <Activity className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-display text-[15px] font-medium text-white">Company OA &amp; Test Patterns</h2>
+                  </div>
+                  <p className="text-xs text-[#A1A1AA] mt-1 font-light leading-relaxed">
+                    Company round blueprints, weighted test-cases, and topic distributions across tracked campus recruiters.
+                  </p>
+                </div>
+              </div>
 
-          <div className="mt-6 space-y-3">
-            <FeatureCard icon={<BarChart3 className="h-4 w-4" />} title="Company OA & Test Telemetry" badge="v4.2">
-              Historical test patterns, weighted test-cases, and question distribution for 35+ top tech recruiters.
-            </FeatureCard>
-            <FeatureCard icon={<TerminalSquare className="h-4 w-4" />} title="Technical & System Design Interviews">
-              Real-time mock interviews with adaptive AI debriefs and algorithmic problem breakdowns.
-            </FeatureCard>
-            <FeatureCard icon={<BrainCircuit className="h-4 w-4" />} title="Adaptive Placement Profiling">
-              Real-time candidate readiness index computed against calibrated corporate hiring cutoffs.
-            </FeatureCard>
+              <div className="p-4 rounded-2xl bg-white/[0.03] backdrop-blur-xl border border-white/[0.08] flex items-start gap-4 transition-all duration-300 hover:bg-white/[0.05] hover:border-white/[0.14]">
+                <div className="w-9 h-9 rounded-lg bg-[#38BDF8]/10 border border-[#38BDF8]/20 flex items-center justify-center text-[#7DD3FC] shrink-0 mt-0.5">
+                  <TerminalSquare className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="font-display text-[15px] font-medium text-white">Technical &amp; Coding Interviews</h2>
+                  <p className="text-xs text-[#A1A1AA] mt-1 font-light leading-relaxed">
+                    Adaptive mock interviews with voice interaction, runnable coding exercises, and rubric breakdowns.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-white/[0.03] backdrop-blur-xl border border-white/[0.08] flex items-start gap-4 transition-all duration-300 hover:bg-white/[0.05] hover:border-white/[0.14]">
+                <div className="w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.1] flex items-center justify-center text-zinc-200 shrink-0 mt-0.5">
+                  <BrainCircuit className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="font-display text-[15px] font-medium text-white">Adaptive Placement Profiling</h2>
+                  <p className="text-xs text-[#A1A1AA] mt-1 font-light leading-relaxed">
+                    BKT mastery with forgetting decay, prerequisite gating, and Elo difficulty calibration across stages.
+                  </p>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center justify-center p-6 sm:p-8 lg:p-10">
-          <div className="w-full max-w-[420px]">
-            <div className="mb-6 grid rounded-xl bg-[#e7effd] p-1 dark:border dark:border-[#1e293b] dark:bg-[#0b101f]">
-              <div className="grid grid-cols-2 gap-1">
-                <Link
-                  className={`rounded-lg py-2 text-center text-xs font-bold transition ${
-                    !isRegister
-                      ? 'bg-white text-[#1d14c9] shadow-sm dark:border dark:border-[#334155] dark:bg-[#1e293b] dark:text-white'
-                      : 'text-[#3d4250] hover:text-ink dark:text-[#64748b] dark:hover:text-[#94a3b8]'
-                  }`}
-                  to="/login"
-                >
-                  Sign In
-                </Link>
-                <Link
-                  className={`rounded-lg py-2 text-center text-xs font-bold transition ${
-                    isRegister
-                      ? 'bg-white text-[#1d14c9] shadow-sm dark:border dark:border-[#334155] dark:bg-[#1e293b] dark:text-white'
-                      : 'text-[#3d4250] hover:text-ink dark:text-[#64748b] dark:hover:text-[#94a3b8]'
-                  }`}
-                  to="/register"
-                >
-                  Sign Up
-                </Link>
-              </div>
+        {/* RIGHT: Translucent Glass Auth Card (48%) */}
+        <div className="w-full lg:w-[48%] flex items-center">
+          <div className="w-full rounded-2xl bg-white/[0.03] backdrop-blur-2xl border border-white/[0.08] p-7 sm:p-9 shadow-[0_24px_80px_-20px_rgba(0,0,0,0.85)]">
+            {/* Minimal Segmented Tab Switcher */}
+            <div className="p-1 rounded-xl bg-[#08090C]/80 border border-white/[0.06] flex items-center mb-7">
+              <Link
+                to="/login"
+                className={`w-1/2 py-2.5 rounded-lg text-xs font-medium text-center transition-all duration-200 ${
+                  !isRegister
+                    ? 'bg-white/[0.08] text-white border border-white/[0.08]'
+                    : 'text-[#71717A] hover:text-zinc-200'
+                }`}
+              >
+                Sign In
+              </Link>
+              <Link
+                to="/register"
+                className={`w-1/2 py-2.5 rounded-lg text-xs font-medium text-center transition-all duration-200 ${
+                  isRegister
+                    ? 'bg-white/[0.08] text-white border border-white/[0.08]'
+                    : 'text-[#71717A] hover:text-zinc-200'
+                }`}
+              >
+                Sign Up
+              </Link>
             </div>
+
             {children}
           </div>
         </div>
-      </section>
+      </div>
     </main>
-  );
-}
-
-function FeatureCard({ icon, title, badge, children }: { icon: React.ReactNode; title: string; badge?: string; children: React.ReactNode }) {
-  return (
-    <div className="flex gap-3.5 rounded-xl border border-line bg-white p-3.5 shadow-sm transition dark:border-[#1e293b] dark:bg-[#11192e]">
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#e6efff] text-brand dark:bg-[#18233f] dark:text-[#818cf8]">
-        {icon}
-      </div>
-      <div>
-        <h3 className="flex flex-wrap items-center gap-2 text-xs font-bold text-ink dark:text-[#f1f5f9]">
-          {title}
-          {badge && (
-            <span className="rounded bg-[#e8eefc] px-1.5 py-0.5 text-[10px] font-semibold text-[#5d6472] dark:border dark:border-[#1e293b] dark:bg-[#1e293b] dark:text-[#94a3b8]">
-              {badge}
-            </span>
-          )}
-        </h3>
-        <p className="mt-0.5 text-xs leading-relaxed text-[#4f5667] dark:text-slate-400">{children}</p>
-      </div>
-    </div>
-  );
-}
-
-export function OAuthPlaceholders() {
-  return (
-    <div className="grid gap-2.5 sm:grid-cols-3">
-      <button
-        className="secondary-btn text-xs py-2 px-2.5 justify-center dark:border-[#1e293b] dark:bg-[#11192e] dark:text-slate-200 dark:hover:bg-[#16213c]"
-        type="button"
-      >
-        <span className="font-extrabold text-[#4285f4]">G</span> Google
-      </button>
-      <button
-        className="secondary-btn text-xs py-2 px-2.5 justify-center dark:border-[#1e293b] dark:bg-[#11192e] dark:text-slate-200 dark:hover:bg-[#16213c]"
-        type="button"
-      >
-        <Github className="h-4 w-4" /> GitHub
-      </button>
-      <button
-        className="secondary-btn text-xs py-2 px-2.5 justify-center dark:border-[#1e293b] dark:bg-[#11192e] dark:text-slate-200 dark:hover:bg-[#16213c]"
-        type="button"
-      >
-        <Landmark className="h-4 w-4 text-brand dark:text-[#818cf8]" /> Campus SSO
-      </button>
-    </div>
   );
 }

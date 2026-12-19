@@ -96,18 +96,21 @@ Every module lists the **options considered**, the **pick**, and a table of **Re
 
 ## Module 6: Technical Interview Simulation
 
-**Options:** Orchestration: LangGraph / LangChain agents / custom state machine. Evaluation: LLM-only / embedding coverage / tiered. Streaming: polling / SSE / WebSocket.
-**Pick:** Custom state machine; tiered evaluator; SSE.
+**Options:** Orchestration: LangGraph / LangChain agents / custom state machine. Evaluation: LLM-only / embedding coverage / tiered. Interaction: text-only / turn-based STT + TTS / real-time voice streaming. Streaming: polling / SSE / WebSocket.
+**Pick:** Custom state machine; tiered evaluator; turn-based voice (`MediaRecorder` + `faster-whisper small` int8 STT + Browser Web Speech API TTS, with text fallback); SSE.
 
 | Requirement | Tech stack | Implementation |
 |---|---|---|
 | Adaptive flow | Python enum + transition table | See Module 17; driven by evaluation score and missing concepts. |
-| Evaluation, tier 1 | bge-small, NumPy | Each question stores `key_points[]`; embed answer sentences; cosine coverage per key point plus keyword checks. |
+| Voice input (STT) | React `MediaRecorder`, `faster-whisper` (`small`, int8, CPU) | Turn-based push-to-talk/record (or type fallback); transcribe audio via `stt_client` with word/segment timestamps before evaluation. |
+| Interviewer voice (TTS) | Browser Web Speech API (`SpeechSynthesis`), React | Speak streamed interviewer questions and follow-ups aloud on the client (zero server CPU/cost), with live captions and mute toggle. |
+| Delivery metrics | Python (regex, timestamps) | Deterministic WPM pace, pause/hesitation count, and filler rate from transcript/timestamps (labeled as delivery proxy, separate from technical score). |
+| Evaluation, tier 1 | bge-small, NumPy | Each question stores `key_points[]`; embed transcribed answer sentences; cosine coverage per key point plus keyword checks. |
 | Evaluation, tier 2 | Qwen2.5-3B via Ollama, Pydantic | Only when coverage is 0.4 to 0.7: input question + key points + answer; output `{covered, missing, incorrect_claims, score}`. |
 | Follow-ups | Postgres JSONB follow-up trees | Keyed by the missing concept (BFS → why BFS for shortest path → weighted edges → Dijkstra). LLM only if no node matches. |
 | Dynamic control | Python rules | Difficulty ±1 level, topic, depth cap 3, question count, time left. |
-| Coding question | Judge0, Qwen2.5-3B | Judge0 for correctness; one LLM call for complexity and style feedback. |
-| Final report | SQL, API LLM | Aggregated topic scores plus one feedback call. |
+| Coding question | Judge0, Qwen2.5-3B | Judge0 for correctness + optional voice explanation of approach; one LLM call for complexity and style feedback. |
+| Final report | SQL, API LLM | Aggregated topic + delivery metrics plus one feedback call. |
 
 ---
 
@@ -244,7 +247,8 @@ Every module lists the **options considered**, the **pick**, and a table of **Re
 | Vector | FAISS, Chroma, Qdrant, pgvector | pgvector | SQL filter + vector together |
 | ML | scikit-learn, XGBoost, PyTorch | scikit-learn + LightGBM | Small tabular data |
 | LLM | Qwen, Llama, Phi, Gemma, API | Qwen2.5-3B + API fallback | JSON quality at small size |
-| STT | Whisper, faster-whisper, Vosk | faster-whisper small | CPU-friendly |
+| STT | Whisper, faster-whisper, Vosk | faster-whisper small (int8) | CPU-friendly, used by GD & Interview |
+| TTS | Browser Web Speech API, Piper, cloud TTS | Browser Web Speech API (`SpeechSynthesis`) | Zero server CPU/GPU cost, instant playback |
 | Sandbox | Judge0, Piston, gVisor | Judge0 CE | Limits and batching built in |
 | Scraping | requests + BeautifulSoup, Scrapy, Playwright, Selenium | Scrapy (+ Playwright for JS pages) | Throttling, retries and pipelines built in |
 | Auth | JWT, Firebase, Auth0 | JWT + Google OAuth | No lock-in |
@@ -436,4 +440,4 @@ Send to Module 20
 
 ## Build Order (about 24 weeks)
 
-Foundation (1 to 3) → question bank, source registry and first collectors (3 to 6) → company profile (4 to 6) → OA (5 to 9) → skill model (8 to 11) → recommender (11 to 14) → interview engine (13 to 18) → experience pipeline and RAG (17 to 21) → GD (20 to 22) → planner (21 to 23) → evaluation and paper (22 to 24). Freeze the MVP at week 14. Cut GD voice first if time runs short. Run the terms and robots.txt review for every source before its collector is enabled.
+Foundation (1 to 3) → question bank, source registry and first collectors (3 to 6) → company profile (4 to 6) → OA (5 to 9) → skill model (8 to 11) → recommender (11 to 14) → interview engine (13 to 18) → experience pipeline and RAG (17 to 21) → GD (20 to 22) → planner (21 to 23) → evaluation and paper (22 to 24). Freeze the MVP at week 14. Cut GD voice or fall back to text-only interview input if time runs short. Run the terms and robots.txt review for every source before its collector is enabled.
