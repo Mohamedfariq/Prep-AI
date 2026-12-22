@@ -463,12 +463,14 @@ export function Assessment() {
       const lineStartIndex =
         selectionStart === 0 ? 0 : value.lastIndexOf('\n', selectionStart - 1) + 1;
       const currentLine = value.substring(lineStartIndex, selectionStart);
-      const match = currentLine.match(/^(\s+)/);
+      const match = currentLine.match(/^(\s*)/);
+      const indent = match ? match[1] : '';
+      const trimmedRight = currentLine.trimEnd();
+      const opensBlock = trimmedRight.endsWith(':') || trimmedRight.endsWith('{');
 
-      if (match) {
+      if (indent || opensBlock) {
         e.preventDefault();
-        const indent = match[1];
-        const extraIndent = currentLine.trimEnd().endsWith(':') ? '    ' : '';
+        const extraIndent = opensBlock ? '    ' : '';
         const insertion = '\n' + indent + extraIndent;
         const newText =
           value.substring(0, selectionStart) +
@@ -1195,8 +1197,11 @@ export function Assessment() {
                         }}
                         className="py-1 px-2.5 text-xs font-bold rounded-lg border border-white/[0.08] bg-white/[0.03] text-white focus:outline-none focus:border-[#8B5CF6]"
                       >
-                        <option value="python">Python 3 (Judge0 CE)</option>
-                        <option value="javascript">JavaScript (Node.js)</option>
+                        <option value="python" className="bg-[#0E1015]">Python 3</option>
+                        <option value="javascript" className="bg-[#0E1015]">JavaScript (Node.js)</option>
+                        <option value="java" className="bg-[#0E1015]">Java (OpenJDK)</option>
+                        <option value="cpp" className="bg-[#0E1015]">C++ (GCC 17)</option>
+                        <option value="c" className="bg-[#0E1015]">C (GCC)</option>
                       </select>
                     </div>
 

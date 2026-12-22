@@ -628,6 +628,10 @@ CURATED_CODING_PROBLEMS: list[dict[str, Any]] = [
     },
 ]
 
+from app.services.oa_engine.coding_bank_extra import EXTRA_CURATED_CODING_PROBLEMS  # noqa: E402
+
+CURATED_CODING_PROBLEMS.extend(EXTRA_CURATED_CODING_PROBLEMS)
+
 
 class CodingBank:
     """

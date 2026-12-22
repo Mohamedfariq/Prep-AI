@@ -91,6 +91,16 @@ def _default_starter_code(title: str) -> dict[str, str]:
             "const input = fs.readFileSync(0, 'utf8').trim();\n"
             "// Implement your solution here\n"
         ),
+        "c": (
+            f"// Solution for: {safe_title}\n"
+            "#include <stdio.h>\n"
+            "#include <stdlib.h>\n"
+            "#include <string.h>\n\n"
+            "int main(void) {\n"
+            "    // Read input from stdin and print output to stdout\n"
+            "    return 0;\n"
+            "}\n"
+        ),
         "cpp": (
             f"// Solution for: {safe_title}\n"
             "#include <bits/stdc++.h>\n"
@@ -98,15 +108,18 @@ def _default_starter_code(title: str) -> dict[str, str]:
             "int main() {\n"
             "    ios::sync_with_stdio(false);\n"
             "    cin.tie(nullptr);\n"
+            "    // Read input from stdin and print output to stdout\n"
             "    return 0;\n"
             "}\n"
         ),
         "java": (
             f"// Solution for: {safe_title}\n"
+            "import java.io.*;\n"
             "import java.util.*;\n\n"
             "public class Main {\n"
-            "    public static void main(String[] args) {\n"
-            "        Scanner sc = new Scanner(System.in);\n"
+            "    public static void main(String[] args) throws Exception {\n"
+            "        BufferedReader br = new BufferedReader(new InputStreamReader(System.in));\n"
+            "        // Read input from br and print output with System.out.println\n"
             "    }\n"
             "}\n"
         ),
@@ -117,6 +130,41 @@ def _match_coding_bank(question_id: str, title: str | None = None):
     cb = CodingBank.get_by_id(question_id)
     if cb:
         return cb
+    exact_id_map = {
+        "1": "code-two-sum",
+        "3": "code-longest-substring",
+        "56": "code-merge-intervals",
+        "53": "code-max-subarray",
+        "560": "code-subarray-sum-k",
+        "200": "code-number-of-islands",
+        "669": "code-bst-range-trim",
+        "33": "code-rotated-search",
+        "20": "code-valid-parentheses",
+        "198": "code-house-robber-dp",
+        "322": "code-coin-change-dp",
+        "207": "code-course-schedule",
+        "70": "code-climbing-stairs",
+        "121": "code-best-time-stock",
+        "238": "code-product-except-self",
+        "242": "code-valid-anagram",
+        "3226": "code-bit-changes",
+        "796": "code-rotate-string",
+        "1598": "code-crawler-log",
+        "2278": "code-percentage-letter",
+        "1725": "code-largest-square-rect",
+        "2085": "code-common-words-once",
+        "2133": "code-check-matrix-all-nums",
+        "1694": "code-reformat-phone",
+        "1271": "code-hexspeak",
+        "1030": "code-matrix-cells-dist",
+        "2434": "code-robot-lex-smallest",
+    }
+    raw_qid = str(question_id or "").strip()
+    if raw_qid in exact_id_map:
+        matched = CodingBank.get_by_id(exact_id_map[raw_qid])
+        if matched:
+            return matched
+
     slug_map = {
         "two-sum": "code-two-sum",
         "longest-substring": "code-longest-substring",
@@ -136,8 +184,19 @@ def _match_coding_bank(question_id: str, title: str | None = None):
         "best-time-to-buy": "code-best-time-stock",
         "product-of-array": "code-product-except-self",
         "valid-anagram": "code-valid-anagram",
+        "bit-changes": "code-bit-changes",
+        "rotate-string": "code-rotate-string",
+        "crawler-log": "code-crawler-log",
+        "percentage-of-letter": "code-percentage-letter",
+        "largest-square": "code-largest-square-rect",
+        "common-words-with-one-occurrence": "code-common-words-once",
+        "every-row-and-column": "code-check-matrix-all-nums",
+        "reformat-phone": "code-reformat-phone",
+        "hexspeak": "code-hexspeak",
+        "matrix-cells-in-distance-order": "code-matrix-cells-dist",
+        "lexicographically-smallest-string": "code-robot-lex-smallest",
     }
-    low_qid = (question_id or "").lower()
+    low_qid = raw_qid.lower()
     low_title = (title or "").strip().lower()
     for kw, cb_id in slug_map.items():
         if kw in low_qid or kw.replace("-", " ") in low_title:
@@ -285,6 +344,33 @@ async def get_recommended_problem_detail(
     difficulty = (q_row.difficulty if q_row else None) or (cb.difficulty if cb else None) or (rec_row.difficulty if rec_row else "Medium")
     companies = (q_row.companies if q_row and q_row.companies else None) or (cb.companies if cb else None) or ([rec_row.company] if rec_row and rec_row.company else [])
 
+    merged_starter = {**_default_starter_code(final_title), **(cb.starter_code if cb and cb.starter_code else {})}
+
+    # Build rich statement & constraints even for long-tail catalog questions
+    if cb:
+        description_text = cb.description
+        constraints_list = cb.constraints
+    else:
+        kp_lines = [str(k).strip() for k in (getattr(q_row, "key_points", None) or []) if str(k).strip()]
+        kp_section = ("\n\nInterview Context:\n- " + "\n- ".join(kp_lines)) if kp_lines else ""
+        acc_note = (
+            f"\nHistorical Acceptance Rate: {round(float(q_row.acceptance_rate_percent), 1)}%"
+            if q_row and q_row.acceptance_rate_percent
+            else ""
+        )
+        description_text = (
+            f"Problem: {final_title} ({difficulty})\n"
+            f"Core Topics: {', '.join(topics[:5])}\n\n"
+            f"Objective:\n"
+            f"Implement an optimal algorithm in Python, JavaScript, Java, C++, or C reading inputs from Standard Input (stdin) "
+            f"and printing results cleanly to Standard Output (stdout).{kp_section}{acc_note}\n\n"
+            f"Note: Use the LeetCode link (if attached) for full multi-paragraph examples, or add your own sample input/output below to test directly in the sandbox."
+        )
+        constraints_list = [
+            "Analyze time complexity and edge cases (empty/single inputs, bounds).",
+            "Read from stdin and print answer to stdout matching expected format.",
+        ]
+
     return {
         "question_id": q_row.question_id if q_row else (cb.id if cb else question_id),
         "title": final_title,
@@ -295,17 +381,14 @@ async def get_recommended_problem_detail(
         "frequency_percent": q_row.frequency_percent if q_row else None,
         "acceptance_rate_percent": q_row.acceptance_rate_percent if q_row else None,
         "has_executable_tests": bool(cb),
-        "description": (
-            cb.description
+        "description": description_text,
+        "constraints": constraints_list,
+        "starter_code": merged_starter,
+        "visible_test_cases": (
+            [{"input": tc.input, "expected_output": tc.expected_output} for tc in cb.visible_test_cases]
             if cb
-            else f"Solve '{final_title}' ({difficulty}) covering {', '.join(topics[:3])}. Write and test your implementation in the sandbox editor or practice on LeetCode and record your attempt."
+            else [{"input": "", "expected_output": ""}]
         ),
-        "constraints": cb.constraints if cb else [],
-        "starter_code": cb.starter_code if cb else _default_starter_code(final_title),
-        "visible_test_cases": [
-            {"input": tc.input, "expected_output": tc.expected_output}
-            for tc in (cb.visible_test_cases if cb else [])
-        ],
     }
 
 

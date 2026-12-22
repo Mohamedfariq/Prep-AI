@@ -27,6 +27,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { LoadingState } from '../components/State';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
+import {
+  CODE_LANGUAGE_OPTIONS,
+  CodeLanguage,
+  handleCodeEditorKeyDown,
+} from '../utils/codeEditor';
 
 interface InterviewMessageItem {
   id: string;
@@ -162,7 +167,7 @@ export function InterviewRoom() {
   // Conditional Coding Workspace (ONLY shown during CODING_Q)
   const [rightTab, setRightTab] = useState<'code' | 'notes'>('code');
   const [codeValue, setCodeValue] = useState('');
-  const [codeLang, setCodeLang] = useState<'python' | 'javascript'>('python');
+  const [codeLang, setCodeLang] = useState<CodeLanguage>('python');
   const [runningCode, setRunningCode] = useState(false);
   const [runCodeResult, setRunCodeResult] = useState<any>(null);
   const [testPanelTab, setTestPanelTab] = useState<'samples' | 'custom'>('samples');
@@ -2056,7 +2061,7 @@ export function InterviewRoom() {
                   <select
                     value={codeLang}
                     onChange={(e) => {
-                      const nextLang = e.target.value as 'python' | 'javascript';
+                      const nextLang = e.target.value as CodeLanguage;
                       setCodeLang(nextLang);
                       const nextStarter = session.coding_problem?.starter_code?.[nextLang];
                       if (nextStarter) {
@@ -2065,8 +2070,11 @@ export function InterviewRoom() {
                     }}
                     className="py-1.5 px-2.5 text-xs font-mono rounded-xl border border-white/[0.08] bg-[#08090C] text-zinc-200 focus:outline-none focus:border-[#8B5CF6]"
                   >
-                    <option value="python" className="bg-[#0E1015]">Python 3</option>
-                    <option value="javascript" className="bg-[#0E1015]">JavaScript (Node.js)</option>
+                    {CODE_LANGUAGE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value} className="bg-[#0E1015]">
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
 
                   <button
@@ -2110,21 +2118,14 @@ export function InterviewRoom() {
                       }}
                       onClick={(e) => updateCursorStats(e.currentTarget)}
                       onKeyUp={(e) => updateCursorStats(e.currentTarget)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Tab') {
-                          e.preventDefault();
-                          const el = e.currentTarget;
-                          const start = el.selectionStart;
-                          const end = el.selectionEnd;
-                          const nextVal =
-                            codeValue.substring(0, start) + '    ' + codeValue.substring(end);
-                          setCodeValue(nextVal);
-                          requestAnimationFrame(() => {
-                            el.selectionStart = el.selectionEnd = start + 4;
-                            updateCursorStats(el);
-                          });
-                        }
-                      }}
+                      onKeyDown={(e) =>
+                        handleCodeEditorKeyDown(
+                          e,
+                          codeValue,
+                          setCodeValue,
+                          (el) => updateCursorStats(el),
+                        )
+                      }
                       placeholder="# Write your solution here (reads stdin, prints stdout)&#10;"
                       spellCheck={false}
                       className="flex-1 bg-transparent text-zinc-100 p-4 font-mono text-xs leading-6 focus:outline-none resize-none"

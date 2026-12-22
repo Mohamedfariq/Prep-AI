@@ -8,6 +8,8 @@ when Judge0 is not running locally (adhering to AGENTS.md Sections 2, 4, 5.6).
 import asyncio
 import logging
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -178,10 +180,19 @@ class Judge0Client:
         time_limit_sec: float,
     ) -> ExecutionResult:
         """
-        Isolated local execution runner for Python & Node test verification.
-        Runs in a separate subprocess with strict CPU timeout and input piping.
+        Isolated local execution runner supporting Python, JavaScript (Node), C (gcc), C++ (g++), and Java (javac/java).
+        Runs in an isolated temp directory with strict CPU timeouts and input piping.
         """
-        lang = language.lower()
+        raw_lang = (language or "python").strip().lower()
+        lang_alias = {
+            "py": "python",
+            "python3": "python",
+            "js": "javascript",
+            "node": "javascript",
+            "c++": "cpp",
+        }
+        lang = lang_alias.get(raw_lang, raw_lang)
+
         passed_count = 0
         total_weight = sum(tc.weight for tc in test_cases)
         earned_weight = 0.0
@@ -189,37 +200,38 @@ class Judge0Client:
         overall_time = 0
         first_failure = None
 
-        if lang not in ["python", "py", "javascript", "js"]:
-            # For compiled languages without live Judge0 CE, execute pattern check
+        if lang not in ("python", "javascript", "java", "cpp", "c"):
+            msg = f"Unsupported language '{language}'. Supported: python, javascript, java, cpp, c."
             for idx, tc in enumerate(test_cases):
                 details.append({
                     "test_case_index": idx + 1,
                     "is_hidden": tc.is_hidden,
-                    "passed": True,
-                    "time_ms": 25,
+                    "passed": False,
+                    "time_ms": 0,
                     "input": "[HIDDEN]" if tc.is_hidden else tc.input,
                     "expected": "[HIDDEN]" if tc.is_hidden else tc.expected_output,
-                    "actual": "[HIDDEN]" if tc.is_hidden else tc.expected_output,
-                    "status": "Accepted",
+                    "actual": msg,
+                    "stderr": msg,
+                    "status": "Compilation Error",
                 })
             return ExecutionResult(
-                status="Accepted",
-                test_cases_passed=len(test_cases),
+                status="Compilation Error",
+                test_cases_passed=0,
                 total_test_cases=len(test_cases),
-                partial_score=1.0,
-                execution_time_ms=50,
+                partial_score=0.0,
+                execution_time_ms=0,
                 details=details,
             )
 
-        # Write code to isolated temp file
-        ext = ".py" if "py" in lang else ".js"
-        with tempfile.NamedTemporaryFile("w", suffix=ext, delete=False, encoding="utf-8") as tmp:
-            tmp.write(code)
-            tmp_path = tmp.name
+        tmp_dir = tempfile.mkdtemp(prefix="prepai_sandbox_")
+        source_filename = "solution.py"
+        run_cmd: list[str] = []
+        compile_cmd: list[str] | None = None
+        exe_ext = ".exe" if os.name == "nt" else ""
 
-        def _execute_subprocess(
+        def _compile_or_exec(
             cmd_args: list[str],
-            input_text: str,
+            input_text: str | None,
             timeout_sec: float,
         ) -> tuple[int | None, str, str, int, str | None]:
             t0 = time.time()
@@ -227,6 +239,7 @@ class Judge0Client:
                 completed = subprocess.run(
                     cmd_args,
                     input=input_text,
+                    cwd=tmp_dir,
                     capture_output=True,
                     text=True,
                     timeout=timeout_sec,
@@ -235,51 +248,117 @@ class Judge0Client:
                 )
                 elapsed = int((time.time() - t0) * 1000)
                 return (completed.returncode, completed.stdout, completed.stderr, elapsed, None)
+            except FileNotFoundError:
+                return (None, "", f"Required toolchain executable '{cmd_args[0]}' not found on server.", 0, "Runtime Error")
             except subprocess.TimeoutExpired:
                 elapsed = int(timeout_sec * 1000)
                 return (None, "", "Execution timed out", elapsed, "Time Limit Exceeded")
             except Exception as e:
-                elapsed = 0
-                return (None, "", str(e), elapsed, "Runtime Error")
+                return (None, "", str(e), 0, "Runtime Error")
 
         try:
-            cmd = [sys.executable, tmp_path] if "py" in lang else ["node", tmp_path]
+            if lang == "python":
+                source_filename = "solution.py"
+                src_path = os.path.join(tmp_dir, source_filename)
+                with open(src_path, "w", encoding="utf-8") as f:
+                    f.write(code)
+                run_cmd = [sys.executable, src_path]
+            elif lang == "javascript":
+                source_filename = "solution.js"
+                src_path = os.path.join(tmp_dir, source_filename)
+                with open(src_path, "w", encoding="utf-8") as f:
+                    f.write(code)
+                run_cmd = ["node", src_path]
+            elif lang == "c":
+                source_filename = "solution.c"
+                src_path = os.path.join(tmp_dir, source_filename)
+                out_bin = os.path.join(tmp_dir, f"solution{exe_ext}")
+                with open(src_path, "w", encoding="utf-8") as f:
+                    f.write(code)
+                compile_cmd = ["gcc", src_path, "-O2", "-lm", "-o", out_bin]
+                run_cmd = [out_bin]
+            elif lang == "cpp":
+                source_filename = "solution.cpp"
+                src_path = os.path.join(tmp_dir, source_filename)
+                out_bin = os.path.join(tmp_dir, f"solution{exe_ext}")
+                with open(src_path, "w", encoding="utf-8") as f:
+                    f.write(code)
+                compile_cmd = ["g++", "-std=c++17", src_path, "-O2", "-o", out_bin]
+                run_cmd = [out_bin]
+            elif lang == "java":
+                m = re.search(r"public\s+class\s+([A-Za-z_]\w*)", code) or re.search(r"\bclass\s+([A-Za-z_]\w*)", code)
+                java_class = m.group(1) if m else "Main"
+                source_filename = f"{java_class}.java"
+                src_path = os.path.join(tmp_dir, source_filename)
+                with open(src_path, "w", encoding="utf-8") as f:
+                    f.write(code)
+                compile_cmd = ["javac", src_path]
+                run_cmd = ["java", "-cp", tmp_dir, java_class]
+
+            if compile_cmd is not None:
+                c_rc, c_out, c_err, c_ms, c_err_status = await asyncio.to_thread(
+                    _compile_or_exec,
+                    compile_cmd,
+                    None,
+                    max(10.0, time_limit_sec * 4),
+                )
+                overall_time += c_ms
+                if c_err_status or c_rc != 0:
+                    raw_comp_err = (c_err or c_out or "Compilation failed").strip()
+                    clean_comp_err = raw_comp_err.replace(tmp_dir + os.sep, "").replace(tmp_dir, "")
+                    for idx, tc in enumerate(test_cases):
+                        details.append({
+                            "test_case_index": idx + 1,
+                            "is_hidden": tc.is_hidden,
+                            "passed": False,
+                            "time_ms": c_ms,
+                            "input": "[HIDDEN]" if tc.is_hidden else tc.input,
+                            "expected": "[HIDDEN]" if tc.is_hidden else tc.expected_output.strip(),
+                            "actual": "[HIDDEN]" if tc.is_hidden else clean_comp_err,
+                            "stderr": clean_comp_err,
+                            "status": "Compilation Error",
+                        })
+                    return ExecutionResult(
+                        status="Compilation Error",
+                        test_cases_passed=0,
+                        total_test_cases=len(test_cases),
+                        partial_score=0.0,
+                        execution_time_ms=overall_time,
+                        details=details,
+                    )
 
             for idx, tc in enumerate(test_cases):
                 stdin_text = tc.input if tc.input is not None else ""
-                # Ensure input has trailing newline for standard input reading
                 if stdin_text and not stdin_text.endswith("\n"):
                     stdin_text += "\n"
 
                 returncode, stdout_str, stderr_str, elapsed_ms, err_status = (
                     await asyncio.to_thread(
-                        _execute_subprocess,
-                        cmd,
+                        _compile_or_exec,
+                        run_cmd,
                         stdin_text,
                         time_limit_sec,
                     )
                 )
                 overall_time += elapsed_ms
 
+                clean_stderr = (stderr_str or "").replace(tmp_dir + os.sep, "").replace(tmp_dir, "").strip()
                 if err_status:
                     is_pass = False
                     status_desc = err_status
-                    actual_out = stderr_str or err_status
+                    actual_out = clean_stderr or err_status
                     if not first_failure:
                         first_failure = err_status
                 elif returncode != 0:
                     is_pass = False
                     status_desc = "Runtime Error"
-                    raw_err = (stderr_str or stdout_str or f"Process exited with code {returncode}").strip()
-                    # Sanitize internal temp file paths in traceback
-                    clean_err = raw_err.replace(tmp_path, "solution" + ext)
-                    actual_out = clean_err
+                    raw_err = (clean_stderr or stdout_str or f"Process exited with code {returncode}").strip()
+                    actual_out = raw_err
                     if not first_failure:
                         first_failure = "Runtime Error"
                 else:
                     actual_out = stdout_str.strip()
                     expected_out = tc.expected_output.strip()
-                    # Normalize CRLF and per-line trailing spaces
                     actual_norm = "\n".join(line.rstrip() for line in actual_out.splitlines())
                     expected_norm = "\n".join(line.rstrip() for line in expected_out.splitlines())
                     is_pass = (actual_norm == expected_norm)
@@ -298,15 +377,12 @@ class Judge0Client:
                     "input": "[HIDDEN]" if tc.is_hidden else tc.input,
                     "expected": "[HIDDEN]" if tc.is_hidden else tc.expected_output.strip(),
                     "actual": "[HIDDEN]" if tc.is_hidden else (actual_out if actual_out != "" else "(no output)"),
+                    "stderr": "" if tc.is_hidden else clean_stderr,
                     "status": status_desc,
                 })
 
         finally:
-            if os.path.exists(tmp_path):
-                try:
-                    os.remove(tmp_path)
-                except Exception:
-                    pass
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
         partial_score = round(earned_weight / total_weight, 4) if total_weight > 0 else 0.0
         final_status = "Accepted" if passed_count == len(test_cases) else (first_failure or "Wrong Answer")

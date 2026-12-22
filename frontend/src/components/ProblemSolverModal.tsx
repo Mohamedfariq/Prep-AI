@@ -14,6 +14,11 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LoadingState } from './State';
 import { api } from '../services/api';
+import {
+  CODE_LANGUAGE_OPTIONS,
+  CodeLanguage,
+  handleCodeEditorKeyDown,
+} from '../utils/codeEditor';
 
 const ERROR_TAG_OPTIONS = ['Time Complexity', 'Edge Cases', 'Wrong Approach', 'Implementation Bug'];
 
@@ -55,7 +60,7 @@ export function ProblemSolverModal({
 }: Props) {
   const [loading, setLoading] = useState(false);
   const [problem, setProblem] = useState<ProblemDetailPayload | null>(null);
-  const [language, setLanguage] = useState<'python' | 'javascript'>('python');
+  const [language, setLanguage] = useState<CodeLanguage>('python');
   const [codeByLang, setCodeByLang] = useState<Record<string, string>>({});
   const [sampleCases, setSampleCases] = useState<SampleCase[]>([]);
   const [runningCode, setRunningCode] = useState(false);
@@ -310,7 +315,7 @@ export function ProblemSolverModal({
 
                   {sampleCases.length === 0 && (
                     <div className="rounded-2xl bg-white/[0.03] border border-white/[0.06] p-3.5 text-xs text-zinc-400">
-                      No built-in sample test cases for this problem title. Click <b className="text-[#C4B5FD]">+ Add Custom Test Case</b> above to test your Python or JavaScript code against sample input &amp; expected output.
+                      No built-in sample test cases for this problem title. Click <b className="text-[#C4B5FD]">+ Add Custom Test Case</b> above to test your Python, JavaScript, Java, C++, or C code against sample input &amp; expected output.
                     </div>
                   )}
 
@@ -431,12 +436,28 @@ export function ProblemSolverModal({
                 <span className="text-xs text-zinc-400 font-medium">Language:</span>
                 <select
                   value={language}
-                  onChange={(e) => setLanguage(e.target.value as 'python' | 'javascript')}
+                  onChange={(e) => setLanguage(e.target.value as CodeLanguage)}
                   className="rounded-xl bg-white/[0.04] border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-100 font-mono"
                 >
-                  <option value="python" className="bg-[#0E1015]">Python 3 (Runnable Sandbox)</option>
-                  <option value="javascript" className="bg-[#0E1015]">JavaScript Node (Runnable Sandbox)</option>
+                  {CODE_LANGUAGE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value} className="bg-[#0E1015]">
+                      {opt.label}
+                    </option>
+                  ))}
                 </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const starter = problem?.starter_code?.[language];
+                    if (starter !== undefined) {
+                      setCodeByLang((prev) => ({ ...prev, [language]: starter }));
+                    }
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-[11px] font-mono text-zinc-400 hover:text-zinc-100"
+                  title="Reset starter template for selected language"
+                >
+                  Reset
+                </button>
               </div>
               <button
                 type="button"
@@ -449,12 +470,29 @@ export function ProblemSolverModal({
               </button>
             </div>
 
-            <textarea
-              value={codeByLang[language] || ''}
-              onChange={(e) => setCodeByLang((prev) => ({ ...prev, [language]: e.target.value }))}
-              spellCheck={false}
-              className="flex-1 min-h-[260px] w-full bg-[#08090C] p-5 font-mono text-xs sm:text-sm text-zinc-100 leading-relaxed focus:outline-none resize-none"
-            />
+            <div className="flex-1 min-h-[260px] flex overflow-auto bg-[#08090C] font-mono text-xs sm:text-sm leading-relaxed">
+              <div className="select-none py-5 px-3 text-right text-zinc-600 bg-[#08090C] border-r border-white/[0.06] min-w-[44px]">
+                {Array.from(
+                  { length: Math.max(16, (codeByLang[language] || '').split('\n').length) },
+                  (_, i) => (
+                    <div key={i}>{i + 1}</div>
+                  ),
+                )}
+              </div>
+              <textarea
+                value={codeByLang[language] || ''}
+                onChange={(e) => setCodeByLang((prev) => ({ ...prev, [language]: e.target.value }))}
+                onKeyDown={(e) =>
+                  handleCodeEditorKeyDown(
+                    e,
+                    codeByLang[language] || '',
+                    (next) => setCodeByLang((prev) => ({ ...prev, [language]: next })),
+                  )
+                }
+                spellCheck={false}
+                className="flex-1 min-h-[260px] w-full bg-[#08090C] p-5 font-mono text-xs sm:text-sm text-zinc-100 leading-relaxed focus:outline-none resize-none"
+              />
+            </div>
 
             {/* Execution Console Summary */}
             {runOutput && (

@@ -416,8 +416,12 @@ class LearningGainRecommender:
 
         # Group 1: ~200 unsolved company-relevant difficulty +-1
         unsolved: list[Question] = []
+        want_db_topic = bool(topic and "database" in topic.lower())
         for q in raw_questions:
             if q.question_id in solved_ids or q.id in solved_ids:
+                continue
+            q_topics_low = {str(t).strip().lower() for t in (q.topics or [])}
+            if not want_db_topic and ("database" in q_topics_low or "shell" in q_topics_low):
                 continue
             if topic and not any(topic.lower() in t.lower() for t in (q.topics or [])):
                 continue
