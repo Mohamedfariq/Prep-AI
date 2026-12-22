@@ -292,3 +292,203 @@ class TestPhase2EventLogging(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNotNone(r.ts)
 
         await engine_local.dispose()
+
+
+class TestPhase3PointInTimeFeatures(unittest.IsolatedAsyncioTestCase):
+    async def test_no_future_leakage_in_build_features_and_weakness_embedding(self):
+        import app.services.hybrid  # ensures repo root on sys.path for `ml`
+        from ml.recommend.features import FEATURE_COLUMNS, build_features, compute_weakness_embedding
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+        from app.models.company import Company
+        from app.models.hybrid import AttemptEvent
+        from app.models.interview import InterviewMessage, TechnicalInterview
+        from app.models.question import Question
+        import numpy as np
+
+        engine_local = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with engine_local.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+        SessionLocal = async_sessionmaker(engine_local, class_=AsyncSession, expire_on_commit=False)
+        as_of = datetime(2026, 6, 15, 12, 0, 0, tzinfo=timezone.utc)
+
+        emb_target = [1.0] + [0.0] * 383
+        emb_same = [0.8, 0.6] + [0.0] * 382
+        emb_other = [0.0, 0.0, 1.0] + [0.0] * 381
+
+        async with SessionLocal() as db:
+            db.add(
+                User(
+                    id="u-p3",
+                    name="Phase3 User",
+                    email="p3@example.com",
+                    password_hash="h",
+                    graduation_year=2025,
+                    branch="CSE",
+                )
+            )
+            db.add(
+                Company(
+                    id="amazon",
+                    company_id="amazon",
+                    name="Amazon",
+                    topic_profile={"Dynamic Programming": 0.7},
+                )
+            )
+            db.add_all([
+                Question(
+                    id="q-target",
+                    question_id="q-target",
+                    question_key="coin-change",
+                    companies=["amazon"],
+                    topics=["Dynamic Programming"],
+                    difficulty="Medium",
+                    title="Coin Change",
+                    frequency_percent=80.0,
+                    confidence=0.9,
+                    embedding=emb_target,
+                ),
+                Question(
+                    id="q-past-fail",
+                    question_id="q-past-fail",
+                    question_key="house-robber",
+                    companies=["amazon"],
+                    topics=["Dynamic Programming"],
+                    difficulty="Medium",
+                    title="House Robber",
+                    frequency_percent=70.0,
+                    confidence=0.85,
+                    embedding=emb_same,
+                ),
+                Question(
+                    id="q-future",
+                    question_id="q-future",
+                    question_key="edit-distance",
+                    companies=["amazon"],
+                    topics=["Dynamic Programming"],
+                    difficulty="Hard",
+                    title="Edit Distance",
+                    frequency_percent=75.0,
+                    confidence=0.85,
+                    embedding=emb_other,
+                ),
+            ])
+            # Past events (< as_of): 1 solve 10 days ago, 1 fail 2 days ago
+            db.add_all([
+                AttemptEvent(
+                    id="ev-past-1",
+                    user_id="u-p3",
+                    item_id="q-past-fail",
+                    item_type="coding",
+                    source="recommended",
+                    topic_id="dynamic-programming",
+                    difficulty="Medium",
+                    verdict="Wrong Answer",
+                    score=0.2,
+                    time_s=2400.0,
+                    expected_time_s=1800.0,
+                    error_tags=["wrong_answer", "edge_case"],
+                    ts=as_of - timedelta(days=2),
+                    source_event_key="p3-1",
+                ),
+                AttemptEvent(
+                    id="ev-past-2",
+                    user_id="u-p3",
+                    item_id="q-other-old",
+                    item_type="coding",
+                    source="oa",
+                    topic_id="dynamic-programming",
+                    difficulty="Easy",
+                    verdict="Accepted",
+                    score=1.0,
+                    time_s=600.0,
+                    expected_time_s=900.0,
+                    error_tags=[],
+                    ts=as_of - timedelta(days=10),
+                    source_event_key="p3-2",
+                ),
+            ])
+            await db.commit()
+
+            feats_before = await build_features("u-p3", "q-target", as_of, db=db, company_id="amazon")
+
+            # Verify weakness embedding points toward failed problem (emb_target vs emb_same has positive dot)
+            self.assertGreater(feats_before["weakness_emb_sim"], 0.0)
+            self.assertEqual(set(feats_before.keys()), set(FEATURE_COLUMNS))
+
+            # Inject boundary (ts == as_of) and future (ts > as_of) events + future interview turn
+            db.add_all([
+                AttemptEvent(
+                    id="ev-eq",
+                    user_id="u-p3",
+                    item_id="q-target",
+                    item_type="coding",
+                    source="recommended",
+                    topic_id="dynamic-programming",
+                    difficulty="Medium",
+                    verdict="Accepted",
+                    score=1.0,
+                    time_s=100.0,
+                    expected_time_s=1800.0,
+                    error_tags=[],
+                    ts=as_of,
+                    source_event_key="p3-eq",
+                ),
+                AttemptEvent(
+                    id="ev-future",
+                    user_id="u-p3",
+                    item_id="q-future",
+                    item_type="coding",
+                    source="oa",
+                    topic_id="dynamic-programming",
+                    difficulty="Hard",
+                    verdict="Time Limit Exceeded",
+                    score=0.0,
+                    time_s=3600.0,
+                    expected_time_s=1800.0,
+                    error_tags=["tle", "dp_state"],
+                    ts=as_of + timedelta(hours=3),
+                    source_event_key="p3-fut",
+                ),
+                TechnicalInterview(
+                    id="iv-p3",
+                    user_id="u-p3",
+                    company_id="amazon",
+                    company_name="Amazon",
+                    round_type="technical_1",
+                    status="completed",
+                    deadline=as_of + timedelta(minutes=30),
+                ),
+                InterviewMessage(
+                    id="im-p3-fut",
+                    interview_id="iv-p3",
+                    turn_index=1,
+                    sender="candidate",
+                    state="CONCEPT_Q",
+                    content="future answer",
+                    evaluation={"coverage": 0.99, "missing": ["future_gap"]},
+                    created_at=as_of + timedelta(minutes=30),
+                ),
+            ])
+            await db.commit()
+
+            feats_after = await build_features("u-p3", "q-target", as_of, db=db, company_id="amazon")
+            # STRICT LEAKAGE CHECK: every single feature must be bit-identical
+            self.assertEqual(feats_before, feats_after)
+            self.assertEqual(feats_after["seen_before"], 0.0)
+
+            # Moving `as_of` forward past the events SHOULD reflect seen_before and updated attempts
+            feats_later = await build_features("u-p3", "q-target", as_of + timedelta(days=1), db=db, company_id="amazon")
+            self.assertEqual(feats_later["seen_before"], 1.0)
+            self.assertGreater(feats_later["topic_attempts_count"], feats_before["topic_attempts_count"])
+
+            # Pure weakness embedding sign check: solving flips contribution negative
+            w_solve = compute_weakness_embedding(
+                [{"item_id": "q-past-fail", "ts": as_of - timedelta(days=1), "score": 1.0}],
+                {"q-past-fail": emb_same},
+                as_of=as_of,
+            )
+            self.assertIsNotNone(w_solve)
+            self.assertLess(float(np.dot(w_solve, np.asarray(emb_target))), 0.0)
+
+        await engine_local.dispose()
