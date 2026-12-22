@@ -1,7 +1,11 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+RecommenderPolicy = Literal["baseline", "cold_start", "hybrid"]
+VALID_RECOMMENDER_POLICIES: tuple[str, ...] = ("baseline", "cold_start", "hybrid")
 
 
 class Settings(BaseSettings):
@@ -35,6 +39,18 @@ class Settings(BaseSettings):
 
     # GitHub API Token for Permitted Data Collection (Module 19)
     github_token: str | None = None
+
+    # v4 Hybrid Recommender Feature Flag (baseline | cold_start | hybrid)
+    recommender_policy: str = "baseline"
+    mlflow_tracking_uri: str | None = None
+    model_artifacts_dir: str = "ml/artifacts"
+
+    @property
+    def resolved_recommender_policy(self) -> RecommenderPolicy:
+        val = (self.recommender_policy or "baseline").strip().lower()
+        if val in VALID_RECOMMENDER_POLICIES:
+            return val  # type: ignore[return-value]
+        return "baseline"
 
     model_config = SettingsConfigDict(
         env_file=[

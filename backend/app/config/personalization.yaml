@@ -1,6 +1,21 @@
 # HireAdapt / Smart Prep Personalization Configuration (Modules 9, 10, & 18)
 # Used by PostgresRecommender, Unified Personalization Engine, Preparation Planner, and Ablation Evaluator.
 
+hybrid:
+  policy_default: "baseline"
+  alpha_attempt_threshold: 20
+  cold_start_sigmoid_a: 4.0
+  p_solve_target: 0.65
+  p_solve_sigma: 0.20
+  mmr_lambda: 0.70
+  exploration_fraction: 0.10
+  ips_clip_min: 0.05
+  decayed_success_half_life_days: 14.0
+  weak_proficiency_threshold: 0.50
+  weak_attempts_min: 3
+  min_training_rows: 120
+  n_error_clusters: 6
+
 recommendation:
   weights:
     w1_company_relevance: 0.28

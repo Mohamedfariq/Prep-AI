@@ -51,6 +51,8 @@ class SkillProfile(Base):
     self_rating = Column(Float, default=2.5)  # 1.0 to 5.0
     diagnostic_score = Column(Float, default=0.0)  # 0.0 to 1.0
     mastery_probability = Column(Float, default=0.25)  # Raw BKT P(L0) seeded via blend: 0.70*diag + 0.30*(self_rating/5)
+    bkt_mastery = Column(Float, default=0.25, nullable=False)  # Mirror of raw BKT P(L) for v4 hybrid readers
+    proficiency = Column(Float, default=0.25, nullable=False)  # Blended prof_t = (1-alpha)*BKT + alpha*mean(p_solve)
     decay_constant = Column(Float, default=90.0, nullable=False)  # Forgetting half/decay time constant in days
     attempts = Column(Integer, default=0)
 

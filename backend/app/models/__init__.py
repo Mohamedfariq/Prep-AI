@@ -2,6 +2,13 @@ from app.models.candidate import CandidateProfile, CandidateTargetCompany, Skill
 from app.models.collection import InterviewExperience, RawDocument, SourceRegistry
 from app.models.company import Company
 from app.models.diagnostic import DiagnosticQuestion
+from app.models.hybrid import (
+    AttemptEvent,
+    ErrorCluster,
+    FeatureSnapshot,
+    ModelRegistryEntry,
+    UserErrorStat,
+)
 from app.models.interview import InterviewMessage, LLMCallLog, TechnicalInterview
 from app.models.oa import OAAttempt, OAQuestionResult, PerformanceHistory
 from app.models.planner import PreparationPlan
@@ -44,4 +51,9 @@ __all__ = [
     "RatingHistory",
     "ErrorTag",
     "PreparationPlan",
+    "AttemptEvent",
+    "FeatureSnapshot",
+    "ErrorCluster",
+    "UserErrorStat",
+    "ModelRegistryEntry",
 ]

@@ -14,6 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
 from app.database.postgres import Base
@@ -88,16 +89,24 @@ class Recommendation(Base):
     company_relevance = Column(Float, default=0.0)
     score = Column(Float, default=0.0)
     reason = Column(Text, nullable=False)
-    reasons = Column(JSON, default=list)
+    reasons = Column(JSON().with_variant(JSONB(), "postgresql"), default=list)
     estimated_minutes = Column(Integer, default=30, nullable=False)
     score_breakdown = Column(JSON, default=dict)
     ablation_mode = Column(String(64), default="full", nullable=False)
     selected_in_budget = Column(Boolean, default=True, nullable=False)
+    p_solve = Column(Float, nullable=True)
+    gain_pred = Column(Float, nullable=True)
+    propensity = Column(Float, nullable=True)
+    is_exploration = Column(Boolean, default=False, nullable=False)
+    model_version = Column(String(100), nullable=True)
+    policy = Column(String(40), default="baseline", nullable=False)
     status = Column(String(32), default="new", index=True, nullable=False)  # new, saved, dismissed
     generated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False, index=True)
+    ts = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
     __table_args__ = (
         Index("ix_recommendations_user_status_gen", "user_id", "status", "generated_at"),
+        Index("ix_recommendations_user_ts", "user_id", "ts"),
     )
 
 
