@@ -71,8 +71,8 @@ class SkillIntelligenceService:
                 category=sp.category,
                 explicit_decay=getattr(sp, "decay_constant", None),
             )
-            base_bkt = float(sp.bkt_mastery if getattr(sp, "bkt_mastery", None) is not None else (sp.mastery_probability or 0.25))
-            base_val = float(sp.proficiency) if (use_prof_t and getattr(sp, "proficiency", None) is not None) else float(sp.mastery_probability or base_bkt)
+            base_bkt = float(sp.mastery_probability if sp.mastery_probability is not None else (getattr(sp, "bkt_mastery", None) or 0.25))
+            base_val = float(sp.proficiency) if (use_prof_t and getattr(sp, "proficiency", None) is not None) else base_bkt
             eff_m, elapsed_days = compute_decayed_mastery(
                 raw_mastery=base_val,
                 updated_at=sp.updated_at,
@@ -94,7 +94,7 @@ class SkillIntelligenceService:
 
         items: list[dict[str, Any]] = []
         for sp in skills:
-            raw_m = round(float(sp.bkt_mastery if getattr(sp, "bkt_mastery", None) is not None else (sp.mastery_probability or 0.25)), 4)
+            raw_m = round(float(sp.mastery_probability if sp.mastery_probability is not None else (getattr(sp, "bkt_mastery", None) or 0.25)), 4)
             prof_m = round(float(sp.proficiency if getattr(sp, "proficiency", None) is not None else raw_m), 4)
             eff_m = decayed_map[sp.topic_id]
             adj_m = adjusted_map.get(sp.topic_id, eff_m)
