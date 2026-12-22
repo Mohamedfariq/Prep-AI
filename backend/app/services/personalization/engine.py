@@ -145,7 +145,7 @@ async def personalize(
         company_id="all" if is_multi_company else (company_slug or company_raw),
         daily_minutes=daily_minutes,
         limit=limit,
-        ablation_mode=ablation_info["mode"],
+        ablation_mode=ablation_mode,
         persist=persist,
     )
 
@@ -161,7 +161,8 @@ async def personalize(
         f"Active strategy '{ablation_info['mode']}' optimized {summary['count']} questions fitting {summary['total_estimated_minutes']}/{summary['daily_budget_minutes']} min daily budget ({summary['budget_utilization_percent']}% utilization)."
     ]
     if company_name:
-        reasons.append(f"Targeted to {company_name} with {summary['company_topic_coverage_percent']}% company topic coverage.")
+        cov_pct = summary.get("company_topic_coverage_percent", 0.0)
+        reasons.append(f"Targeted to {company_name} with {cov_pct}% company topic coverage.")
     if top_topics:
         reasons.append(f"Highest study priority topics based on gap x company weight: {', '.join(top_topics)}.")
     if summary.get("forgotten_topics"):

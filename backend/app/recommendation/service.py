@@ -285,7 +285,7 @@ async def generate_recommendations_bundle(
     from app.config.settings import get_settings
 
     eff_policy = (policy_override or get_settings().resolved_recommender_policy).strip().lower()
-    if eff_policy in ("cold_start", "hybrid") and not ablation_mode:
+    if eff_policy in ("cold_start", "hybrid") and ablation_mode in (None, "", "full"):
         try:
             from app.services.hybrid.recommender import LearningGainRecommender
 

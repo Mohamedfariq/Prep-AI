@@ -820,6 +820,10 @@ class TestPhase6GainHeadRankerAndProficiency(unittest.IsolatedAsyncioTestCase):
 
                 with patch.object(get_settings(), "recommender_policy", "hybrid"):
                     skill_prof = await SkillIntelligenceService.get_enhanced_skill_profile(db, "u-p6-0")
+                    from app.services.personalization.engine import personalize
+                    pers_bundle = await personalize(db, user="u-p6-0", company="amazon", daily_minutes=180, limit=10, persist=False)
+                self.assertEqual(pers_bundle["summary"]["policy"], "ranker")
+                self.assertEqual(pers_bundle["questions"][0]["policy"], "ranker")
                 arr_row = next(s for s in skill_prof["skills"] if s["topic_id"] == "arrays")
                 self.assertAlmostEqual(arr_row["bkt_mastery"], 0.42, places=4)
                 self.assertIn("proficiency", arr_row)

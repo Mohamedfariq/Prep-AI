@@ -721,9 +721,25 @@ class LearningGainRecommender:
             await db.commit()
 
         used_minutes_final = sum(int(c.get("estimated_minutes") or 30) for c in clean_questions)
+        unique_topics = sorted({str(q["topic"]) for q in clean_questions})
+        cov_denom = max(1, min(len(topic_weights), max_items)) if topic_weights else max(1, max_items)
+        covered_company_topics = (
+            [t for t in unique_topics if t.lower() in {k.lower() for k in topic_weights}]
+            if topic_weights
+            else unique_topics
+        )
+        weak_topics_summary = [
+            {
+                "topic_id": sk["topic_id"],
+                "topic": sk["topic"],
+                "prerequisite_adjusted_mastery": sk["prerequisite_adjusted_mastery"],
+                "raw_mastery_probability": sk["raw_mastery_probability"],
+            }
+            for sk in sorted(skill_items, key=lambda x: float(x["prerequisite_adjusted_mastery"]))[:6]
+        ]
         return {
             "questions": clean_questions,
-            "ablation": {"mode": effective_policy, "policy": effective_policy, "fallback": fallback_note},
+            "ablation": {"mode": effective_policy, "policy": effective_policy, "fallback": fallback_note, "mmr_enabled": True},
             "summary": {
                 "count": len(clean_questions),
                 "policy": effective_policy,
@@ -737,6 +753,11 @@ class LearningGainRecommender:
                 "exploration_count": sum(1 for q in clean_questions if q.get("is_exploration")),
                 "elo_rating": round(elo_rating, 1),
                 "recommended_difficulty": target_diff,
+                "diversity_score": round(max(0.0, min(1.0, len(unique_topics) / max(1, len(clean_questions)))), 4),
+                "unique_topics_count": len(unique_topics),
+                "company_topic_coverage_percent": round(min(100.0, (len(covered_company_topics) / cov_denom) * 100.0), 1),
+                "weak_topics": weak_topics_summary,
+                "forgotten_topics": [],
                 "company_topic_weights": topic_weights,
             },
         }
