@@ -170,10 +170,10 @@ export function Dashboard() {
       {/* Metrics Row */}
       <section className="grid w-full gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
-          label="Overall Mastery"
+          label="Overall Proficiency"
           value={`${mastery}%`}
           icon={<BarChart3 className="h-4 w-4" />}
-          note={<span className="text-zinc-500">Prerequisite &amp; decay adjusted across {skills.length} topics</span>}
+          note={<span className="text-zinc-500">Blended proficiency &amp; prerequisite adjusted across {skills.length} topics</span>}
         />
         <MetricCard
           label="Questions Solved"
@@ -216,8 +216,8 @@ export function Dashboard() {
         <div className="rounded-3xl border border-white/[0.06] bg-white/[0.02] backdrop-blur-xl p-6 sm:p-8">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] pb-4">
             <div>
-              <h2 className="text-base font-medium text-zinc-100 tracking-tight font-display">Your Skill Profile</h2>
-              <p className="text-xs text-zinc-500 mt-0.5">Topic mastery estimated from your recent performance &amp; problem submissions</p>
+              <h2 className="text-base font-medium text-zinc-100 tracking-tight font-display">Your Topic Proficiency</h2>
+              <p className="text-xs text-zinc-500 mt-0.5">Blended proficiency with raw BKT mastery retained in detail view</p>
             </div>
             <div className="flex flex-wrap gap-3 text-[11px] font-mono text-zinc-500">
               <Legend color="bg-emerald-400" label="Strong (≥70%)" />
@@ -413,7 +413,9 @@ function Hero({
 
 function averageMastery(skills: SkillRow[]) {
   if (!skills.length) return 0;
-  return Math.round((skills.reduce((sum, item) => sum + item.mastery_probability, 0) / skills.length) * 100);
+  return Math.round(
+    (skills.reduce((sum, item) => sum + (item.proficiency ?? item.mastery_probability), 0) / skills.length) * 100,
+  );
 }
 
 function Legend({ color, label }: { color: string; label: string }) {
@@ -425,7 +427,8 @@ function Legend({ color, label }: { color: string; label: string }) {
 }
 
 function SkillBar({ skill }: { skill: SkillRow }) {
-  const value = Math.round(skill.mastery_probability * 100);
+  const value = Math.round((skill.proficiency ?? skill.mastery_probability) * 100);
+  const bktPct = Math.round((skill.bkt_mastery ?? skill.raw_mastery_probability ?? skill.mastery_probability) * 100);
   const color = value >= 70 ? 'bg-emerald-400/80' : value >= 50 ? 'bg-amber-400/80' : 'bg-rose-400/80';
   const label = value >= 70 ? 'Strong' : value >= 50 ? 'Developing' : 'Needs Attention';
   return (
@@ -445,7 +448,13 @@ function SkillBar({ skill }: { skill: SkillRow }) {
             {label}
           </span>
         </div>
-        <div className="font-medium text-zinc-300 font-mono tabular-nums">{value}%</div>
+        <div
+          className="font-medium text-zinc-300 font-mono tabular-nums flex items-center gap-2"
+          title={`Topic Proficiency ${value}% | Raw BKT Mastery ${bktPct}%`}
+        >
+          <span className="text-[10px] text-zinc-500">BKT {bktPct}%</span>
+          <span>{value}%</span>
+        </div>
       </div>
       <div className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
         <div className={`h-full rounded-full ${color}`} style={{ width: `${value}%` }} />

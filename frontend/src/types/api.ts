@@ -26,6 +26,9 @@ export interface SkillRow {
   topic_id?: string;
   mastery_probability: number;
   raw_mastery_probability?: number;
+  bkt_mastery?: number;
+  proficiency?: number;
+  alpha_u?: number;
   effective_mastery?: number;
   prerequisite_adjusted_mastery?: number;
   elapsed_days_since_update?: number;
@@ -97,6 +100,12 @@ export interface Recommendation {
   };
   estimated_minutes?: number;
   ablation_mode?: string;
+  p_solve?: number | null;
+  gain_pred?: number | null;
+  propensity?: number | null;
+  is_exploration?: boolean;
+  model_version?: string | null;
+  policy?: string;
   reason: string;
   reasons?: string[];
   status: string;
@@ -104,6 +113,10 @@ export interface Recommendation {
 
 export interface PersonalizationSummary {
   count: number;
+  policy?: string;
+  model_version?: string | null;
+  exploration_count?: number;
+  fallback?: string | null;
   target_company: string;
   total_estimated_minutes: number;
   daily_budget_minutes: number;

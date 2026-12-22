@@ -296,12 +296,39 @@ export function Recommendations() {
                       <span className={`px-2 py-0.5 rounded-md border text-[10px] font-mono ${diffBadge}`}>
                         {item.difficulty}
                       </span>
+                      {item.policy && (
+                        <span
+                          title={`Selection policy: ${item.policy}${item.model_version ? ` (${item.model_version})` : ''}`}
+                          className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[10px] font-mono text-zinc-400"
+                        >
+                          {item.policy}
+                        </span>
+                      )}
+                      {item.is_exploration && (
+                        <span
+                          title="Thompson sampling exploration slot"
+                          className="px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/20 text-[10px] font-mono text-sky-300"
+                        >
+                          Exploration
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-400">
                       <span className="flex items-center gap-1 text-zinc-500">
                         <Clock className="h-3 w-3" /> ~{item.estimated_minutes || 30}m
                       </span>
-                      <span className="px-2 py-0.5 rounded-md bg-[#8B5CF6]/15 border border-[#8B5CF6]/30 text-[#C4B5FD] font-medium">
+                      {typeof item.p_solve === 'number' && (
+                        <span
+                          title="Predicted probability of solving within target time"
+                          className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-zinc-300"
+                        >
+                          P(solve) {Math.round(item.p_solve * 100)}%
+                        </span>
+                      )}
+                      <span
+                        title={`Why recommended: ${reasonsList.join(' • ')}`}
+                        className="px-2 py-0.5 rounded-md bg-[#8B5CF6]/15 border border-[#8B5CF6]/30 text-[#C4B5FD] font-medium cursor-help"
+                      >
                         Score {Math.round((item.score || 0) * 100)}%
                       </span>
                     </div>
