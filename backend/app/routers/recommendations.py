@@ -555,6 +555,11 @@ async def submit_recommended_problem_attempt(
         source_event_key=f"rec:{attempt_id}",
     )
 
+    from app.config.settings import get_settings as _get_app_settings
+    if _get_app_settings().resolved_recommender_policy != "baseline":
+        from app.services.hybrid.recommender import refresh_user_proficiencies
+        await refresh_user_proficiencies(db, user.id, company_id=company_name)
+
     # Unified PerformanceHistory log
     db.add(
         PerformanceHistory(

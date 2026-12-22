@@ -6,10 +6,13 @@ No LLM is used anywhere in recommendation scoring or explanation generation.
 """
 
 from datetime import datetime, timezone
+import logging
 import math
 from typing import Any
 from sqlalchemy import cast, delete, select, String
 from sqlalchemy.ext.asyncio import AsyncSession
+
+logger = logging.getLogger(__name__)
 
 from app.models.candidate import CandidateProfile
 from app.models.company import Company
@@ -269,12 +272,37 @@ async def generate_recommendations_bundle(
     limit: int | None = None,
     ablation_mode: str | None = None,
     persist: bool = True,
+    policy_override: str | None = None,
 ) -> dict[str, Any]:
     """
     Core Module 9 Recommender Engine using PostgreSQL candidate filtering,
     6-factor weighted scoring P(q), deterministic reasons[], pgvector/metadata MMR,
     and greedy knapsack time-budget packing.
+    When `RECOMMENDER_POLICY` (or `policy_override`) is `cold_start` or `hybrid` and
+    no explicit baseline ablation mode is requested, delegates to `LearningGainRecommender`
+    with safe fallback back to baseline.
     """
+    from app.config.settings import get_settings
+
+    eff_policy = (policy_override or get_settings().resolved_recommender_policy).strip().lower()
+    if eff_policy in ("cold_start", "hybrid") and not ablation_mode:
+        try:
+            from app.services.hybrid.recommender import LearningGainRecommender
+
+            return await LearningGainRecommender.recommend(
+                db=db,
+                user_id=user_id,
+                policy_mode=eff_policy,
+                company_id=company_id,
+                topic=topic,
+                difficulty=difficulty,
+                daily_minutes=daily_minutes,
+                limit=limit,
+                persist=persist,
+            )
+        except Exception as exc:
+            logger.warning(f"LearningGainRecommender fallback to baseline due to error: {exc}")
+
     cfg = load_personalization_config()
     rec_cfg = cfg.get("recommendation") or {}
     thresh = rec_cfg.get("thresholds") or {}

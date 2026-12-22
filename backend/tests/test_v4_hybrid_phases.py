@@ -642,3 +642,189 @@ class TestPhase5Simulator(unittest.TestCase):
                 self.assertIsInstance(metrics["mean_gain_per_hour"], float)
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+class TestPhase6GainHeadRankerAndProficiency(unittest.IsolatedAsyncioTestCase):
+    async def test_gain_head_shap_reasons_prof_t_blend_and_hybrid_ranker(self):
+        import shutil
+        import tempfile
+        import numpy as np
+        import app.services.hybrid
+        from unittest.mock import patch
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+        from app.config.settings import get_settings
+        from app.models.company import Company
+        from app.models.hybrid import AttemptEvent
+        from app.models.question import Question
+        from app.models.skill_intelligence import Recommendation
+        from app.recommendation.service import generate_recommendations_bundle
+        from app.services.hybrid.recommender import LearningGainRecommender, compute_topic_proficiency
+        from app.services.skill_model.profile_service import SkillIntelligenceService
+        from ml.recommend.error_clusters import build_point_in_time_snapshots
+        from ml.recommend.train_gain import generate_shap_reasons, train_gain_regressor
+        from ml.recommend.train_p_solve import register_model_in_db, train_calibrated_p_solve
+
+        # 1. Exact alpha_u = min(1, n / 20) blend verification
+        p0, a0 = compute_topic_proficiency(0.40, 0, [0.90, 0.90])
+        self.assertAlmostEqual(a0, 0.0, places=4)
+        self.assertAlmostEqual(p0, 0.40, places=4)
+
+        p10, a10 = compute_topic_proficiency(0.40, 10, [0.80, 0.80])
+        self.assertAlmostEqual(a10, 0.5, places=4)
+        self.assertAlmostEqual(p10, 0.60, places=4)
+
+        p25, a25 = compute_topic_proficiency(0.40, 25, [0.82, 0.78])
+        self.assertAlmostEqual(a25, 1.0, places=4)
+        self.assertAlmostEqual(p25, 0.80, places=4)
+
+        # 2. Gain head insufficient guard
+        tiny_gain = train_gain_regressor([], min_training_rows=80)
+        self.assertEqual(tiny_gain["status"], "skipped_insufficient_data")
+
+        # 3. Build synthetic snapshots, train p_solve + gain, test SHAP & LearningGainRecommender + fallbacks
+        tmp_dir = Path(tempfile.mkdtemp(prefix="p6_art_"))
+        engine_local = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with engine_local.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        SessionLocal = async_sessionmaker(engine_local, class_=AsyncSession, expire_on_commit=False)
+
+        base_ts = datetime(2026, 6, 1, 9, 0, 0, tzinfo=timezone.utc)
+        rng = np.random.default_rng(7)
+        try:
+            async with SessionLocal() as db:
+                events_raw: list[dict] = []
+                for u_idx in range(6):
+                    uid = f"u-p6-{u_idx}"
+                    db.add(User(id=uid, name=uid, email=f"{uid}@example.com", password_hash="h", graduation_year=2025, branch="CSE"))
+                    for s_idx in range(28):
+                        ts_ev = base_ts + timedelta(hours=u_idx * 40 + s_idx * 6)
+                        topic = ["arrays", "graphs", "dynamic-programming"][s_idx % 3]
+                        diff = ["Easy", "Medium", "Hard"][s_idx % 3]
+                        sc = 1.0 if (u_idx + s_idx) % 2 == 0 else 0.15
+                        events_raw.append({
+                            "user_id": uid,
+                            "item_id": f"q-p6-{topic}-{s_idx % 4}",
+                            "item_type": "coding",
+                            "topic_id": topic,
+                            "difficulty": diff,
+                            "verdict": "Accepted" if sc >= 0.7 else "Wrong Answer",
+                            "score": sc,
+                            "time_s": 800.0 if sc >= 0.7 else 2200.0,
+                            "expected_time_s": 1800.0,
+                            "error_tags": [] if sc >= 0.7 else ["wrong_answer"],
+                            "propensity": 0.25 if s_idx % 5 == 0 else 0.85,
+                            "ts": ts_ev,
+                        })
+
+                db.add(Company(id="amazon", company_id="amazon", name="Amazon", topic_profile={"Arrays": 0.4, "Graphs": 0.35, "Dynamic Programming": 0.25}))
+                topics_cycle = ["Arrays", "Graphs", "Dynamic Programming"]
+                diffs_cycle = ["Easy", "Medium", "Hard"]
+                for i in range(18):
+                    t_name = topics_cycle[i % 3]
+                    d_name = diffs_cycle[(i // 3) % 3]
+                    emb = [0.0] * 384
+                    emb[i % 3] = 1.0
+                    db.add(
+                        Question(
+                            id=f"q-p6-{i}",
+                            question_id=f"q-p6-{i}",
+                            question_key=f"p6-prob-{i}",
+                            companies=["amazon"],
+                            topics=[t_name],
+                            difficulty=d_name,
+                            title=f"{t_name} Problem {i}",
+                            frequency_percent=85.0 - i,
+                            confidence=0.9,
+                            embedding=emb,
+                        )
+                    )
+                # Give user 0 past events (22 attempts in Arrays so alpha_u = 1.0)
+                for k in range(22):
+                    db.add(
+                        AttemptEvent(
+                            id=f"u0-ev-{k}",
+                            user_id="u-p6-0",
+                            item_id=f"q-p6-old-{k}",
+                            item_type="coding",
+                            source="recommended",
+                            topic_id="arrays",
+                            difficulty="Easy",
+                            verdict="Accepted" if k % 3 != 0 else "Wrong Answer",
+                            score=1.0 if k % 3 != 0 else 0.1,
+                            time_s=700.0,
+                            expected_time_s=900.0,
+                            error_tags=[] if k % 3 != 0 else ["edge_case"],
+                            ts=base_ts + timedelta(hours=k),
+                            source_event_key=f"u0-k-{k}",
+                        )
+                    )
+                db.add(
+                    SkillProfile(
+                        id="sp-p6-arr",
+                        user_id="u-p6-0",
+                        topic_id="arrays",
+                        topic_name="Arrays",
+                        category="DSA",
+                        mastery_probability=0.42,
+                        bkt_mastery=0.42,
+                        proficiency=0.42,
+                        attempts=22,
+                    )
+                )
+                await db.commit()
+
+                # Fallback check: hybrid with NO registered model falls back cleanly to cold_start
+                cs_fallback_bundle = await generate_recommendations_bundle(
+                    db, user_id="u-p6-0", company_id="amazon", daily_minutes=180, limit=10, persist=True, policy_override="hybrid"
+                )
+                self.assertEqual(cs_fallback_bundle["summary"]["policy"], "cold_start")
+                self.assertIsNotNone(cs_fallback_bundle["summary"].get("fallback"))
+                self.assertGreaterEqual(len(cs_fallback_bundle["questions"]), 3)
+                self.assertGreaterEqual(cs_fallback_bundle["summary"]["exploration_count"], 1)
+
+                # Train p_solve & gain models from snapshots & register in DB
+                snaps = build_point_in_time_snapshots(events_raw, items_by_id={}, source="test")
+                p_res = train_calibrated_p_solve(snaps, min_training_rows=80, artifacts_dir=tmp_dir, source_tag="p6")
+                g_res = train_gain_regressor(snaps, min_training_rows=60, artifacts_dir=tmp_dir, source_tag="p6")
+                self.assertEqual(p_res["status"], "ok")
+                self.assertEqual(g_res["status"], "ok")
+                await register_model_in_db(db, p_res, activate=True)
+                await register_model_in_db(db, g_res, activate=True)
+
+                # Verify SHAP template reasons directly on trained regressor
+                import pickle
+                with open(g_res["artifact_path"], "rb") as f:
+                    g_bundle = pickle.load(f)
+                shap_r = generate_shap_reasons([snaps[0]["features"]], tree_model=g_bundle.model, feature_names=g_bundle.feature_names, top_k=3)
+                self.assertEqual(len(shap_r), 1)
+                self.assertGreaterEqual(len(shap_r[0]), 2)
+
+                # Hybrid ranker with registered models active
+                hyb_bundle = await generate_recommendations_bundle(
+                    db, user_id="u-p6-0", company_id="amazon", daily_minutes=210, limit=10, persist=True, policy_override="hybrid"
+                )
+                self.assertEqual(hyb_bundle["summary"]["policy"], "ranker")
+                self.assertIsNotNone(hyb_bundle["summary"]["model_version"])
+                self.assertGreaterEqual(sum(1 for q in hyb_bundle["questions"] if q.get("is_exploration")), 1)
+                for q in hyb_bundle["questions"]:
+                    self.assertIsNotNone(q.get("p_solve"))
+                    self.assertIsNotNone(q.get("gain_pred"))
+                    self.assertIsNotNone(q.get("propensity"))
+                    self.assertGreaterEqual(len(q.get("reasons") or []), 1)
+
+                # Verify persisted SkillProfile kept raw bkt_mastery=0.42 AND updated proficiency (`prof_t`),
+                # and SkillIntelligenceService reads `prof_t` when policy != baseline
+                sp_refreshed = (await db.execute(select(SkillProfile).where(SkillProfile.id == "sp-p6-arr"))).scalars().first()
+                self.assertAlmostEqual(sp_refreshed.bkt_mastery, 0.42, places=4)
+                self.assertIsNotNone(sp_refreshed.proficiency)
+
+                with patch.object(get_settings(), "recommender_policy", "hybrid"):
+                    skill_prof = await SkillIntelligenceService.get_enhanced_skill_profile(db, "u-p6-0")
+                arr_row = next(s for s in skill_prof["skills"] if s["topic_id"] == "arrays")
+                self.assertAlmostEqual(arr_row["bkt_mastery"], 0.42, places=4)
+                self.assertIn("proficiency", arr_row)
+                self.assertEqual(arr_row["alpha_u"], 1.0)
+
+        finally:
+            await engine_local.dispose()
+            shutil.rmtree(tmp_dir, ignore_errors=True)

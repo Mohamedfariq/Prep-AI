@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config.settings import get_settings
 from app.models.candidate import CandidateProfile, SkillProfile
 from app.models.skill_intelligence import CandidateRating, TopicPrerequisite
 from app.services.skill_model.elo import DEFAULT_CANDIDATE_RATING, recommend_target_difficulty
@@ -60,6 +61,7 @@ class SkillIntelligenceService:
                 topic_ratings[r.topic_id] = float(r.rating)
 
         ref_now = now or datetime.now(timezone.utc)
+        use_prof_t = get_settings().resolved_recommender_policy != "baseline"
         decayed_map: dict[str, float] = {}
         decay_meta: dict[str, tuple[float, float]] = {}
 
@@ -69,8 +71,10 @@ class SkillIntelligenceService:
                 category=sp.category,
                 explicit_decay=getattr(sp, "decay_constant", None),
             )
+            base_bkt = float(sp.bkt_mastery if getattr(sp, "bkt_mastery", None) is not None else (sp.mastery_probability or 0.25))
+            base_val = float(sp.proficiency) if (use_prof_t and getattr(sp, "proficiency", None) is not None) else float(sp.mastery_probability or base_bkt)
             eff_m, elapsed_days = compute_decayed_mastery(
-                raw_mastery=float(sp.mastery_probability or 0.25),
+                raw_mastery=base_val,
                 updated_at=sp.updated_at,
                 decay_constant=decay_s,
                 now=ref_now,
@@ -90,7 +94,8 @@ class SkillIntelligenceService:
 
         items: list[dict[str, Any]] = []
         for sp in skills:
-            raw_m = round(float(sp.mastery_probability or 0.25), 4)
+            raw_m = round(float(sp.bkt_mastery if getattr(sp, "bkt_mastery", None) is not None else (sp.mastery_probability or 0.25)), 4)
+            prof_m = round(float(sp.proficiency if getattr(sp, "proficiency", None) is not None else raw_m), 4)
             eff_m = decayed_map[sp.topic_id]
             adj_m = adjusted_map.get(sp.topic_id, eff_m)
             decay_s, elapsed_days = decay_meta[sp.topic_id]
@@ -105,9 +110,12 @@ class SkillIntelligenceService:
                 "category": sp.category,
                 "self_rating": sp.self_rating,
                 "diagnostic_score": sp.diagnostic_score,
-                # Backward compatible field preserved + distinct raw/decayed/adjusted breakdown
+                # Backward compatible field preserved + distinct raw BKT / blended prof_t / decayed / adjusted breakdown
                 "mastery_probability": adj_m,
                 "raw_mastery_probability": raw_m,
+                "bkt_mastery": raw_m,
+                "proficiency": prof_m,
+                "alpha_u": round(min(1.0, attempts / 20.0), 4),
                 "effective_mastery": eff_m,
                 "prerequisite_adjusted_mastery": adj_m,
                 "decay_constant": decay_s,
