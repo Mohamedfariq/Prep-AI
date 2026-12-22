@@ -605,3 +605,40 @@ class TestPhase4ClustersAndPSolve(unittest.IsolatedAsyncioTestCase):
         finally:
             await engine_local.dispose()
             shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+class TestPhase5Simulator(unittest.TestCase):
+    def test_fixed_config_simulation_runs_all_7_policies_and_labels_simulation(self):
+        import shutil
+        import tempfile
+        import app.services.hybrid
+        from ml.simulator.run import compare_policies_in_simulation, load_simulator_config
+
+        cfg = load_simulator_config()
+        # Use smaller cohort inside unit test for speed while preserving all 7 policies
+        test_cfg = dict(cfg)
+        test_cfg["learners"] = {
+            **(cfg.get("learners") or {}),
+            "n_bootstrap_learners": 12,
+            "n_eval_learners": 8,
+            "steps_per_learner": 16,
+        }
+        tmp_dir = Path(tempfile.mkdtemp(prefix="p5_sim_"))
+        try:
+            report = compare_policies_in_simulation(test_cfg, artifacts_dir=tmp_dir)
+            self.assertEqual(report["label"], "simulation")
+            expected_policies = {
+                "random",
+                "weakest_topic_first",
+                "company_frequency_first",
+                "difficulty_ladder",
+                "bkt_linear_baseline",
+                "ml_without_bkt",
+                "hybrid_ranker",
+            }
+            self.assertEqual(set(report["policies"].keys()), expected_policies)
+            for pol, metrics in report["policies"].items():
+                self.assertEqual(metrics["label"], "simulation", f"{pol} missing simulation label")
+                self.assertIsInstance(metrics["mean_gain_per_hour"], float)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)

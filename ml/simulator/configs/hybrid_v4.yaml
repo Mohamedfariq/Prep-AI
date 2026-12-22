@@ -1,0 +1,51 @@
+# Fixed Simulator Configuration (v4 Hybrid Study - Phase 5)
+# Parameters are fixed BEFORE comparing policies and must NOT be tuned post-hoc to favor any policy.
+
+seed: 20261222
+label: "simulation"
+
+topics:
+  - id: "arrays"
+    company_weight: 0.24
+  - id: "graphs"
+    company_weight: 0.20
+  - id: "dynamic-programming"
+    company_weight: 0.20
+  - id: "trees"
+    company_weight: 0.14
+  - id: "dbms"
+    company_weight: 0.12
+  - id: "operating-systems"
+    company_weight: 0.10
+
+catalog:
+  items_per_topic: 10
+  embedding_dim: 384
+
+learners:
+  n_bootstrap_learners: 40
+  n_eval_learners: 30
+  steps_per_learner: 30
+  step_gap_days_min: 0.25
+  step_gap_days_max: 2.0
+  learning_rate: 0.16
+  diminishing_returns_power: 0.40
+  forgetting_half_life_days: 21.0
+  slip: 0.08
+  guess: 0.18
+  time_lognormal_sigma: 0.30
+
+policies:
+  - random
+  - weakest_topic_first
+  - company_frequency_first
+  - difficulty_ladder
+  - bkt_linear_baseline
+  - ml_without_bkt
+  - hybrid_ranker
+
+scoring:
+  p_solve_target: 0.65
+  p_solve_sigma: 0.20
+  mmr_lambda: 0.70
+  exploration_fraction: 0.10
