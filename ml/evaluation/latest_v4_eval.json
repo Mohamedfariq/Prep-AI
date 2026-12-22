@@ -1,0 +1,171 @@
+{
+  "label": "simulation",
+  "generated_at": "2026-12-22T05:52:35.118844+00:00",
+  "disclaimer": "All simulation & bootstrap metrics are synthetic ('simulation'); do NOT cite as real-user outcomes.",
+  "next_attempt_comparison": {
+    "split": {
+      "n_total": 1200,
+      "n_train": 475,
+      "n_cal": 119,
+      "n_val": 114,
+      "n_train_users": 30,
+      "n_val_users": 10,
+      "train_val_user_overlap": 0,
+      "time_cutoff_iso": "2026-01-23T21:14:59.629015+00:00"
+    },
+    "bkt_only": {
+      "val_auc": 0.4751,
+      "val_log_loss": 0.3976
+    },
+    "ml_only_no_bkt": {
+      "val_auc_raw": 0.5946,
+      "val_auc": 0.5731,
+      "val_log_loss_raw": 0.4622,
+      "val_log_loss": 0.4852,
+      "reliability_curve": {
+        "prob_true": [
+          0.0588,
+          0.2353,
+          0.1304,
+          0.1765
+        ],
+        "prob_pred": [
+          0.001,
+          0.0952,
+          0.2245,
+          0.4483
+        ]
+      }
+    },
+    "hybrid": {
+      "val_auc_raw": 0.5966,
+      "val_auc": 0.6165,
+      "val_log_loss_raw": 0.4713,
+      "val_log_loss": 0.4833,
+      "reliability_curve": {
+        "prob_true": [
+          0.037,
+          0.2353,
+          0.0667,
+          0.2,
+          0.2
+        ],
+        "prob_pred": [
+          0.001,
+          0.0952,
+          0.1516,
+          0.2324,
+          0.489
+        ]
+      }
+    }
+  },
+  "off_policy_exploration_estimates": {
+    "ips_value": 0.36812,
+    "doubly_robust_value": 0.05338,
+    "mean_direct": 0.01657,
+    "n": 335
+  },
+  "simulation_policy_gain_per_hour": {
+    "random": {
+      "label": "simulation",
+      "mean_gain_per_hour": -0.00599,
+      "ci_95_low": -0.00721,
+      "ci_95_high": -0.00475,
+      "mean_net_gain": -0.12823
+    },
+    "weakest_topic_first": {
+      "label": "simulation",
+      "mean_gain_per_hour": -0.00634,
+      "ci_95_low": -0.00822,
+      "ci_95_high": -0.00451,
+      "mean_net_gain": -0.09807
+    },
+    "company_frequency_first": {
+      "label": "simulation",
+      "mean_gain_per_hour": -0.00596,
+      "ci_95_low": -0.00729,
+      "ci_95_high": -0.00483,
+      "mean_net_gain": -0.12017
+    },
+    "difficulty_ladder": {
+      "label": "simulation",
+      "mean_gain_per_hour": -0.00457,
+      "ci_95_low": -0.00649,
+      "ci_95_high": -0.00275,
+      "mean_net_gain": -0.08622
+    },
+    "bkt_linear_baseline": {
+      "label": "simulation",
+      "mean_gain_per_hour": -0.00736,
+      "ci_95_low": -0.0088,
+      "ci_95_high": -0.00601,
+      "mean_net_gain": -0.13763
+    },
+    "ml_without_bkt": {
+      "label": "simulation",
+      "mean_gain_per_hour": -0.00775,
+      "ci_95_low": -0.00961,
+      "ci_95_high": -0.00577,
+      "mean_net_gain": -0.10559
+    },
+    "hybrid_ranker": {
+      "label": "simulation",
+      "mean_gain_per_hour": -0.00926,
+      "ci_95_low": -0.01133,
+      "ci_95_high": -0.00729,
+      "mean_net_gain": -0.13463
+    }
+  },
+  "ablations": {
+    "full_hybrid": {
+      "label": "simulation",
+      "val_auc": 0.6165,
+      "val_log_loss": 0.4833,
+      "ndcg_at_5": 0.59162,
+      "gain_rmse": 0.44898
+    },
+    "minus_bkt_feature": {
+      "label": "simulation",
+      "val_auc": 0.601,
+      "val_log_loss": 0.4509,
+      "ndcg_at_5": 0.55845,
+      "gain_rmse": 0.45385
+    },
+    "minus_mistake_clusters": {
+      "label": "simulation",
+      "val_auc": 0.6067,
+      "val_log_loss": 0.4369,
+      "ndcg_at_5": 0.62745,
+      "gain_rmse": 0.4696
+    },
+    "minus_gain_head": {
+      "label": "simulation",
+      "val_auc": 0.6165,
+      "val_log_loss": 0.4833,
+      "ndcg_at_5": 0.64595,
+      "gain_rmse": null
+    },
+    "minus_exploration": {
+      "label": "simulation",
+      "val_auc": 0.6165,
+      "val_log_loss": 0.4833,
+      "ndcg_at_5": 0.59162,
+      "gain_rmse": 0.44898
+    },
+    "minus_embeddings": {
+      "label": "simulation",
+      "val_auc": 0.5343,
+      "val_log_loss": 0.6092,
+      "ndcg_at_5": 0.56071,
+      "gain_rmse": 0.44557
+    },
+    "minus_decay": {
+      "label": "simulation",
+      "val_auc": 0.5253,
+      "val_log_loss": 0.4264,
+      "ndcg_at_5": 0.65999,
+      "gain_rmse": 0.45632
+    }
+  }
+}

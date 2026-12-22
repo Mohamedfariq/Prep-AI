@@ -27,3 +27,4 @@ data/raw/
 *.key
 uploads/
 scratch_*.txt
+ml/artifacts/

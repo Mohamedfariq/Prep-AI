@@ -828,3 +828,63 @@ class TestPhase6GainHeadRankerAndProficiency(unittest.IsolatedAsyncioTestCase):
         finally:
             await engine_local.dispose()
             shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+class TestPhase8EvaluationSuite(unittest.TestCase):
+    def test_evaluation_metrics_ips_dr_bootstrap_and_ablations(self):
+        import shutil
+        import tempfile
+        import app.services.hybrid
+        from ml.evaluation.offline_eval import (
+            bootstrap_confidence_interval,
+            compute_ndcg_at_k,
+            ips_and_doubly_robust_value,
+            run_full_offline_evaluation,
+        )
+        from ml.simulator.run import load_simulator_config
+
+        # 1. Exact nDCG, IPS/DR & bootstrap sanity
+        self.assertAlmostEqual(compute_ndcg_at_k([0.5, 0.3, 0.1], k=3), 1.0, places=4)
+        self.assertLess(compute_ndcg_at_k([0.1, 0.3, 0.5], k=3), 1.0)
+        ope = ips_and_doubly_robust_value([1.0, 0.0], [0.5, 0.5], [0.8, 0.2])
+        self.assertAlmostEqual(ope["ips_value"], 1.0, places=4)
+        self.assertAlmostEqual(ope["doubly_robust_value"], 0.5, places=4)
+        ci = bootstrap_confidence_interval([0.1, 0.2, 0.3, 0.4])
+        self.assertLessEqual(ci["ci_low"], ci["mean"])
+        self.assertGreaterEqual(ci["ci_high"], ci["mean"])
+
+        # 2. Full Phase 8 offline evaluation pipeline on simulator cohort
+        tmp_dir = Path(tempfile.mkdtemp(prefix="p8_eval_"))
+        tmp_cfg_path = tmp_dir / "sim_test.yaml"
+        cfg = load_simulator_config()
+        cfg["learners"] = {
+            **(cfg.get("learners") or {}),
+            "n_bootstrap_learners": 12,
+            "n_eval_learners": 8,
+            "steps_per_learner": 16,
+        }
+        import yaml
+        tmp_cfg_path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+
+        try:
+            report = run_full_offline_evaluation(tmp_cfg_path, artifacts_dir=tmp_dir)
+            self.assertEqual(report["label"], "simulation")
+            self.assertIn("bkt_only", report["next_attempt_comparison"])
+            self.assertIn("ml_only_no_bkt", report["next_attempt_comparison"])
+            self.assertIn("hybrid", report["next_attempt_comparison"])
+            self.assertIn("ips_value", report["off_policy_exploration_estimates"])
+            self.assertIn("doubly_robust_value", report["off_policy_exploration_estimates"])
+            self.assertEqual(len(report["simulation_policy_gain_per_hour"]), 7)
+            for ab_name in (
+                "full_hybrid",
+                "minus_bkt_feature",
+                "minus_mistake_clusters",
+                "minus_gain_head",
+                "minus_exploration",
+                "minus_embeddings",
+                "minus_decay",
+            ):
+                self.assertIn(ab_name, report["ablations"])
+                self.assertEqual(report["ablations"][ab_name]["label"], "simulation")
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
