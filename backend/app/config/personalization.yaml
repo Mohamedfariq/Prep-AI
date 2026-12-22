@@ -39,7 +39,7 @@ recommendation:
     lambda_mult: 0.70
 
   time_budget:
-    default_daily_minutes: 60
+    default_daily_minutes: 300
     min_daily_minutes: 15
     max_daily_minutes: 360
     estimated_minutes_by_difficulty:

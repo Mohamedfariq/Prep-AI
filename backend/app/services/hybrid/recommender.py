@@ -297,11 +297,11 @@ class LearningGainRecommender:
             target_company_name, target_company_slug = CompanyMapper.map_company_name(resolved_company_raw)
 
         effective_daily_budget = int(
-            daily_minutes if daily_minutes is not None else (getattr(prof, "daily_study_minutes", None) or 60)
+            daily_minutes if daily_minutes is not None else (getattr(prof, "daily_study_minutes", None) or 300)
         )
         max_items = min(
             int(limits_cfg.get("max_recommendation_count", 30)),
-            max(1, int(limit or limits_cfg.get("default_recommendation_count", 10))),
+            max(10, int(limit or limits_cfg.get("default_recommendation_count", 12))),
         )
 
         # Load models if requested policy == hybrid
@@ -607,10 +607,19 @@ class LearningGainRecommender:
             c["_exploit_propensity"] = (1.0 - explore_frac) * (exp_sc[i] / sum_exp)
 
         candidates.sort(key=lambda x: (-float(x["score"]), str(x["question_id"])))
-        reranked = mmr_rerank(candidates, limit=max(max_items * 2, 16), lambda_mult=mmr_lambda)
+        reranked = mmr_rerank(candidates, limit=max(max_items * 2, 20), lambda_mult=mmr_lambda)
         exploit_selected, used_minutes = greedy_knapsack_select(
             reranked, daily_budget_minutes=effective_daily_budget, max_items=max_items
         )
+        in_budget_ids = {c["question_id"] for c in exploit_selected}
+        min_desired = min(max_items, len(reranked))
+        if len(exploit_selected) < min_desired:
+            for cand in reranked:
+                if cand["question_id"] not in in_budget_ids:
+                    exploit_selected.append(cand)
+                    in_budget_ids.add(cand["question_id"])
+                if len(exploit_selected) >= min_desired:
+                    break
 
         # ~10% exploration slots via Thompson sampling over topic Beta(1 + solves, 1 + fails)
         n_explore = max(1, int(round(len(exploit_selected) * explore_frac))) if len(exploit_selected) >= 3 and len(candidates) > len(exploit_selected) else 0

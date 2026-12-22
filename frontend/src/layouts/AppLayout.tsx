@@ -27,11 +27,11 @@ const navGroups = [
     label: 'OVERVIEW',
     items: [
       { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { to: '/settings', label: 'Resume & Profile', icon: FileText, badge: 'AI' },
-      { to: '/companies', label: 'Companies', icon: Building2, badge: '100' },
-      { to: '/planner', label: 'Preparation Plan', icon: CalendarRange, badge: 'Plan' },
-      { to: '/personalized-oa', label: 'Personalized OA', icon: ClipboardCheck, dot: true },
-      { to: '/interview', label: 'Interview Preparation', icon: Bot, badge: '100+' },
+      { to: '/settings', label: 'Resume & Profile', icon: FileText },
+      { to: '/companies', label: 'Companies', icon: Building2 },
+      { to: '/planner', label: 'Preparation Plan', icon: CalendarRange },
+      { to: '/personalized-oa', label: 'Personalized OA', icon: ClipboardCheck },
+      { to: '/interview', label: 'Interview Preparation', icon: Bot },
     ],
   },
   {
@@ -39,7 +39,7 @@ const navGroups = [
     items: [
       { to: '/skill-profile', label: 'My Skill Profile', icon: UserRound },
       { to: '/performance', label: 'Performance History', icon: Gauge },
-      { to: '/recommendations', label: 'Recommendations', icon: TrendingUp, badge: 'New' },
+      { to: '/recommendations', label: 'Recommendations', icon: TrendingUp },
     ],
   },
   {
@@ -167,13 +167,7 @@ export function AppLayout() {
                           }`}
                         />
                         <span className="flex-1 truncate">{item.label}</span>
-                        {item.badge && (
-                          <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-                            {item.badge}
-                          </span>
-                        )}
-                        {item.dot && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400/80" />}
-                        {isActive && !item.badge && !item.dot && (
+                        {isActive && (
                           <span className="h-1.5 w-1.5 rounded-full bg-[#8B5CF6]/80" />
                         )}
                       </>

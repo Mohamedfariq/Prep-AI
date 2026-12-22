@@ -17,13 +17,13 @@ import { EmptyState, LoadingState } from '../components/State';
 import { api } from '../services/api';
 import type { Company, PersonalizationBundle, Recommendation } from '../types/api';
 
-const BUDGET_OPTIONS = [30, 60, 90, 120, 180];
+const BUDGET_OPTIONS = [60, 120, 180, 240, 300, 360];
 
 export function Recommendations() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [bundle, setBundle] = useState<PersonalizationBundle | null>(null);
   const [items, setItems] = useState<Recommendation[]>([]);
-  const [dailyMinutes, setDailyMinutes] = useState<number>(60);
+  const [dailyMinutes, setDailyMinutes] = useState<number>(300);
   const [companyFilter, setCompanyFilter] = useState<string>('all');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
