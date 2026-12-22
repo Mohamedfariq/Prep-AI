@@ -35,6 +35,7 @@ from app.services.planner.service import PreparationPlanService
 from app.services.skill_model.analytics import SkillAnalyticsService
 from app.services.skill_model.elo import EloCalibrationService
 from app.services.taxonomy_service import sync_user_taxonomy_skills
+from app.services.hybrid.event_logger import record_attempt_event, sync_skill_bkt_fields
 
 router = APIRouter(prefix="/api/recommendations", tags=["recommendations"])
 
@@ -486,7 +487,7 @@ async def submit_recommended_problem_attempt(
         prior = float(sp.mastery_probability or 0.35) if sp else 0.35
         post = update_mastery(prior, is_correct, DEFAULT_BKT)
         if sp:
-            sp.mastery_probability = post
+            sync_skill_bkt_fields(sp, post)
             sp.attempts = int(sp.attempts or 0) + 1
             sp.updated_at = now
         else:
@@ -497,6 +498,8 @@ async def submit_recommended_problem_attempt(
                     topic_name=tname_i,
                     category=cat_i,
                     mastery_probability=post,
+                    bkt_mastery=post,
+                    proficiency=post,
                     attempts=1,
                     updated_at=now,
                 )
@@ -520,16 +523,37 @@ async def submit_recommended_problem_attempt(
     )
 
     # ErrorTag logging for repeated mistake analytics
+    err_tags_rec: list[str] = []
     if not is_correct:
-        tags = list(payload.error_tags or [verdict or "wrong_answer"])
+        err_tags_rec = list(payload.error_tags or [verdict or "wrong_answer"])
         await SkillAnalyticsService.log_error_tags(
             db=db,
             user_id=user.id,
             attempt_id=attempt_id,
             question_id=resolved_qid,
             topic_id=canonical_tid,
-            tags=tags,
+            tags=err_tags_rec,
         )
+
+    await record_attempt_event(
+        db,
+        user_id=user.id,
+        item_id=resolved_qid,
+        item_type="coding",
+        source="recommended",
+        session_id=payload.plan_id,
+        ts=now,
+        verdict=verdict,
+        score=observed_score,
+        partial=observed_score,
+        time_s=float(payload.time_spent_seconds) if payload.time_spent_seconds else None,
+        n_submissions=1,
+        error_tags=err_tags_rec,
+        topic_id=canonical_tid,
+        difficulty=difficulty,
+        company_id=company_name,
+        source_event_key=f"rec:{attempt_id}",
+    )
 
     # Unified PerformanceHistory log
     db.add(

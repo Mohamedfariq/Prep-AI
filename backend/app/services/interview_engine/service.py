@@ -35,6 +35,7 @@ from app.services.skill_model.analytics import SkillAnalyticsService
 from app.services.skill_model.elo import EloCalibrationService, recommend_target_difficulty
 from app.services.skill_model.profile_service import SkillIntelligenceService
 from app.services.taxonomy_service import sync_user_taxonomy_skills
+from app.services.hybrid.event_logger import record_attempt_event, sync_skill_bkt_fields
 
 logger = logging.getLogger("uvicorn")
 
@@ -401,7 +402,7 @@ class InterviewEngine:
                 prior = float(skill.mastery_probability or 0.35) if skill else 0.35
                 updated_p = update_mastery(prior, is_correct, DEFAULT_BKT)
                 if skill:
-                    skill.mastery_probability = updated_p
+                    sync_skill_bkt_fields(skill, updated_p)
                     skill.attempts = int(skill.attempts or 0) + 1
                 else:
                     new_sp = SkillProfile(
@@ -410,6 +411,8 @@ class InterviewEngine:
                         topic_name=tname,
                         category=cat,
                         mastery_probability=updated_p,
+                        bkt_mastery=updated_p,
+                        proficiency=updated_p,
                         attempts=1,
                     )
                     db.add(new_sp)
@@ -1063,6 +1066,24 @@ class InterviewEngine:
                 topic_id=elo_topic_id,
                 tags=err_tags[:5],
             )
+        ev_score = max(0.0, min(1.0, float(eval_res["score"])))
+        await record_attempt_event(
+            db,
+            user_id=user_id,
+            item_id=str(curr_q.get("id") or "interview-q"),
+            item_type=str(curr_q.get("type") or interview.current_state or "concept"),
+            source="interview",
+            session_id=interview.id,
+            verdict="correct" if ev_score >= 0.7 else ("partial" if ev_score >= 0.4 else "incorrect"),
+            score=ev_score,
+            partial=ev_score,
+            error_tags=err_tags[:5],
+            hint_level=int(state.get("hints_used") or 0) if state.get("hints_used") is not None else None,
+            topic_id=elo_topic_id,
+            difficulty=str(curr_q.get("difficulty") or interview.difficulty_level or "Medium"),
+            company_id=interview.company_id,
+            source_event_key=f"iv:{interview.id}:{cand_msg.turn_index}",
+        )
 
         turn_evidence = list(state.get("turn_evidence") or [])
         turn_evidence.append({
@@ -1410,6 +1431,24 @@ class InterviewEngine:
                 topic_id=code_topic_id,
                 tags=[str(code_eval.get("status") or "wrong_answer")],
             )
+        code_score_val = max(0.0, min(1.0, float(code_eval["partial_score"])))
+        await record_attempt_event(
+            db,
+            user_id=user_id,
+            item_id=str(problem_id),
+            item_type="coding",
+            source="interview",
+            session_id=interview.id,
+            verdict=str(code_eval.get("status") or "evaluated"),
+            score=code_score_val,
+            partial=code_score_val,
+            n_submissions=1,
+            error_tags=[str(code_eval.get("status") or "wrong_answer")] if code_score_val < 0.6 else [],
+            topic_id=code_topic_id,
+            difficulty=str(coding_prob.get("difficulty") or interview.difficulty_level or "Medium"),
+            company_id=interview.company_id,
+            source_event_key=f"iv:{interview.id}:code:{next_turn_idx}",
+        )
 
         bkt_updates_log = list(state.get("bkt_updates") or [])
         if bkt_deltas:

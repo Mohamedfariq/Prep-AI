@@ -247,8 +247,15 @@ def recommendation_to_dict(rec: Recommendation) -> dict[str, Any]:
         "selected_in_budget": bool(getattr(rec, "selected_in_budget", True)),
         "reason": rec.reason,
         "reasons": rec.reasons or [rec.reason],
+        "p_solve": getattr(rec, "p_solve", None),
+        "gain_pred": getattr(rec, "gain_pred", None),
+        "propensity": getattr(rec, "propensity", None),
+        "is_exploration": bool(getattr(rec, "is_exploration", False)),
+        "model_version": getattr(rec, "model_version", None),
+        "policy": getattr(rec, "policy", None) or "baseline",
         "status": rec.status,
         "generated_at": rec.generated_at.isoformat() if rec.generated_at else None,
+        "ts": rec.ts.isoformat() if getattr(rec, "ts", None) else (rec.generated_at.isoformat() if rec.generated_at else None),
     }
 
 
@@ -706,6 +713,10 @@ async def generate_recommendations_bundle(
         clean_entry["selected_in_budget"] = True
         clean_entry["status"] = "new"
         clean_entry["generated_at"] = now.isoformat()
+        clean_entry["ts"] = now.isoformat()
+        clean_entry.setdefault("propensity", 1.0)
+        clean_entry.setdefault("is_exploration", False)
+        clean_entry.setdefault("policy", "baseline")
         if persist:
             rec_row = Recommendation(
                 user_id=user_id,
@@ -724,6 +735,13 @@ async def generate_recommendations_bundle(
                 selected_in_budget=True,
                 reason=clean_entry["reason"],
                 reasons=clean_entry["reasons"],
+                p_solve=clean_entry.get("p_solve"),
+                gain_pred=clean_entry.get("gain_pred"),
+                propensity=float(clean_entry.get("propensity", 1.0)),
+                is_exploration=bool(clean_entry.get("is_exploration", False)),
+                model_version=clean_entry.get("model_version"),
+                policy=str(clean_entry.get("policy", "baseline")),
+                ts=now,
                 status="new",
                 generated_at=now,
             )

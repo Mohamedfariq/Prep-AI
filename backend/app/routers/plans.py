@@ -30,6 +30,7 @@ from app.services.planner.service import PreparationPlanService, plan_to_dict
 from app.services.skill_model.analytics import SkillAnalyticsService
 from app.services.skill_model.elo import EloCalibrationService
 from app.services.taxonomy_service import sync_user_taxonomy_skills
+from app.services.hybrid.event_logger import record_attempt_event, sync_skill_bkt_fields
 
 router = APIRouter(prefix="/api/plans", tags=["Module 10 - Preparation Plans"])
 personalize_router = APIRouter(prefix="/api/personalize", tags=["Module 18 - Unified Personalization"])
@@ -480,7 +481,7 @@ async def submit_plan_day_mcq_quiz(
         prior = float(sp.mastery_probability or 0.35) if sp else 0.35
         post = update_mastery(prior, is_corr, DEFAULT_BKT)
         if sp:
-            sp.mastery_probability = post
+            sync_skill_bkt_fields(sp, post)
             sp.attempts = int(sp.attempts or 0) + 1
             sp.updated_at = now
         else:
@@ -491,6 +492,8 @@ async def submit_plan_day_mcq_quiz(
                     topic_name=canonical_tname,
                     category=cat,
                     mastery_probability=post,
+                    bkt_mastery=post,
+                    proficiency=post,
                     attempts=1,
                     updated_at=now,
                 )
@@ -524,6 +527,24 @@ async def submit_plan_day_mcq_quiz(
                 topic_id=tid,
                 tags=["mcq_concept_gap"],
             )
+
+        await record_attempt_event(
+            db,
+            user_id=user.id,
+            item_id=str(ans.question_id),
+            item_type="mcq",
+            source="plan",
+            session_id=f"{plan_id}:{task_id}",
+            ts=now,
+            verdict="Accepted" if is_corr else "Wrong Answer",
+            score=1.0 if is_corr else 0.0,
+            partial=1.0 if is_corr else 0.0,
+            n_submissions=1,
+            error_tags=[] if is_corr else ["mcq_concept_gap"],
+            topic_id=tid,
+            difficulty=q_obj.difficulty,
+            source_event_key=f"plan:{att_id}",
+        )
 
         results_out.append({
             "question_id": ans.question_id,

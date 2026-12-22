@@ -3,9 +3,10 @@ import os
 import subprocess
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect, select, text
 
 from app.config.settings import Settings
 from app.database.postgres import AsyncSessionLocal, Base, engine
@@ -125,3 +126,169 @@ class TestPhase1SafetyRails(unittest.IsolatedAsyncioTestCase):
         finally:
             if db_file.exists():
                 db_file.unlink()
+
+
+class TestPhase2EventLogging(unittest.IsolatedAsyncioTestCase):
+    async def test_event_logger_idempotency_backfill_and_rec_propensity(self):
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+        from app.models.company import Company
+        from app.models.hybrid import AttemptEvent
+        from app.models.oa import OAAttempt, OAQuestionResult
+        from app.models.question import Question
+        from app.models.skill_intelligence import CandidateAttempt, Recommendation
+        from app.recommendation.service import generate_recommendations_bundle
+        from app.services.hybrid.event_logger import record_attempt_event, sync_skill_bkt_fields
+        from scripts.backfill_attempt_events import backfill_attempt_events
+
+        engine_local = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with engine_local.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+        SessionLocal = async_sessionmaker(engine_local, class_=AsyncSession, expire_on_commit=False)
+        async with SessionLocal() as db:
+            user = User(
+                id="u-p2",
+                name="Phase2 User",
+                email="p2@example.com",
+                password_hash="h",
+                graduation_year=2025,
+                branch="CSE",
+            )
+            sp = SkillProfile(
+                id="sp-p2",
+                user_id="u-p2",
+                topic_id="arrays",
+                topic_name="Arrays",
+                category="DSA",
+                mastery_probability=0.45,
+                bkt_mastery=0.45,
+                proficiency=0.45,
+                attempts=2,
+            )
+            oa = OAAttempt(
+                id="oa-p2",
+                user_id="u-p2",
+                company_id="amazon",
+                company_name="Amazon",
+                question_ids=["q-1"],
+                status="submitted",
+                deadline=datetime.now(timezone.utc) + timedelta(minutes=60),
+            )
+            qr = OAQuestionResult(
+                id="oqr-p2",
+                attempt_id="oa-p2",
+                question_id="q-1",
+                section="coding",
+                title="Two Sum",
+                topic="Arrays",
+                difficulty="Easy",
+                is_correct=True,
+                partial_score=1.0,
+                verdict="Accepted",
+                time_spent_seconds=180,
+            )
+            ca = CandidateAttempt(
+                id="ca-p2",
+                user_id="u-p2",
+                question_id="q-2",
+                topic="Arrays",
+                topic_id="arrays",
+                difficulty="Medium",
+                correct=False,
+                time_taken=420,
+                attempts=2,
+                error_tags_list=["wrong_answer"],
+            )
+            comp = Company(
+                id="amazon",
+                company_id="amazon",
+                name="Amazon",
+                topic_profile={"Arrays": 0.6, "Graphs": 0.4},
+            )
+            q1 = Question(
+                id="q-2",
+                question_id="q-2",
+                question_key="maximum-subarray",
+                companies=["amazon"],
+                topics=["Arrays"],
+                difficulty="Medium",
+                title="Maximum Subarray",
+                frequency_percent=90.0,
+                confidence=0.85,
+                has_thirty_days=True,
+            )
+            q2 = Question(
+                id="q-3",
+                question_id="q-3",
+                question_key="number-of-islands",
+                companies=["amazon"],
+                topics=["Graphs"],
+                difficulty="Medium",
+                title="Number of Islands",
+                frequency_percent=85.0,
+                confidence=0.8,
+                has_three_months=True,
+            )
+            db.add_all([user, sp, oa, qr, ca, comp, q1, q2])
+            await db.commit()
+
+            # 1. sync_skill_bkt_fields updates bkt_mastery without clobbering blended proficiency when learned
+            sp.proficiency = 0.71
+            sync_skill_bkt_fields(sp, 0.55, update_proficiency_if_unlearned=False)
+            self.assertAlmostEqual(sp.mastery_probability, 0.55)
+            self.assertAlmostEqual(sp.bkt_mastery, 0.55)
+            self.assertAlmostEqual(sp.proficiency, 0.71)
+
+            # 2. record_attempt_event is idempotent on source_event_key
+            ev1 = await record_attempt_event(
+                db,
+                user_id="u-p2",
+                item_id="q-99",
+                item_type="coding",
+                source="recommended",
+                score=1.0,
+                source_event_key="rec:idem-1",
+            )
+            ev2 = await record_attempt_event(
+                db,
+                user_id="u-p2",
+                item_id="q-99",
+                item_type="coding",
+                source="recommended",
+                score=1.0,
+                source_event_key="rec:idem-1",
+            )
+            self.assertEqual(ev1.id, ev2.id)
+            await db.commit()
+
+            # 3. Backfill idempotency & NULL preservation (expected_time_s unknown -> None)
+            first_summary = await backfill_attempt_events(db, dry_run=False)
+            self.assertEqual(first_summary["oa_inserted"], 1)
+            self.assertEqual(first_summary["practice_inserted"], 1)
+
+            second_summary = await backfill_attempt_events(db, dry_run=False)
+            self.assertEqual(second_summary["oa_inserted"], 0)
+            self.assertEqual(second_summary["practice_inserted"], 0)
+            self.assertEqual(second_summary["skipped_existing"], 2)
+
+            oa_ev = (
+                await db.execute(select(AttemptEvent).where(AttemptEvent.source_event_key == "oa:oa-p2:oqr-p2"))
+            ).scalars().first()
+            self.assertIsNotNone(oa_ev)
+            self.assertIsNone(oa_ev.expected_time_s)
+            self.assertIsNone(oa_ev.hint_level)
+
+            # 4. Persisted baseline recommendation logs propensity, policy & ts
+            bundle = await generate_recommendations_bundle(
+                db, user_id="u-p2", company_id="amazon", daily_minutes=60, persist=True
+            )
+            self.assertGreaterEqual(len(bundle["questions"]), 1)
+            rec_rows = (await db.execute(select(Recommendation).where(Recommendation.user_id == "u-p2"))).scalars().all()
+            self.assertGreaterEqual(len(rec_rows), 1)
+            for r in rec_rows:
+                self.assertIsNotNone(r.propensity)
+                self.assertEqual(r.policy, "baseline")
+                self.assertFalse(r.is_exploration)
+                self.assertIsNotNone(r.ts)
+
+        await engine_local.dispose()

@@ -23,6 +23,7 @@ from app.models.oa import OAAttempt, OAQuestionResult, PerformanceHistory
 from app.services.oa_engine.aptitude_bank import AptitudeBank, AptitudeQuestion
 from app.services.oa_engine.coding_bank import CodingBank
 from app.services.oa_engine.cs_mcq_bank import CSMCQBank
+from app.services.hybrid.event_logger import record_attempt_event, sync_skill_bkt_fields
 from app.services.skill_model.analytics import SkillAnalyticsService
 from app.services.skill_model.elo import EloCalibrationService
 
@@ -325,6 +326,7 @@ class OAEvaluator:
             total_time_spent,
             attempt_id=attempt.id,
             question_results=results,
+            company_id=attempt.company_id,
         )
 
         await db.commit()
@@ -404,10 +406,11 @@ class OAEvaluator:
         time_spent: int,
         attempt_id: str | None = None,
         question_results: list[OAQuestionResult] | None = None,
+        company_id: str | None = None,
     ) -> None:
         """
         Updates Bayesian Knowledge Tracing (BKT) in SkillProfile, CandidateProfile aggregates,
-        Elo ratings per question attempt, and structured ErrorTag records for failed items.
+        Elo ratings per question attempt, structured ErrorTag records, and AttemptEvent rows.
         """
         try:
             # 1. Update BKT mastery for each tested topic
@@ -426,7 +429,7 @@ class OAEvaluator:
                 if skill:
                     prior = skill.mastery_probability
                     updated = update_mastery(prior, is_correct)
-                    skill.mastery_probability = updated
+                    sync_skill_bkt_fields(skill, updated)
                     skill.attempts = (skill.attempts or 0) + stats["attempted"]
                 else:
                     # Seed new topic
@@ -438,11 +441,13 @@ class OAEvaluator:
                         topic_name=topic_name.strip(),
                         category="CS Fundamentals" if topic_name in ["Operating Systems", "DBMS", "Computer Networks", "OOP"] else "DSA",
                         mastery_probability=updated,
+                        bkt_mastery=updated,
+                        proficiency=updated,
                         attempts=stats["attempted"],
                     )
                     db.add(new_skill)
 
-            # 2. Update Elo difficulty calibration & log ErrorTags for failed questions
+            # 2. Update Elo difficulty calibration, ErrorTags & AttemptEvent logs per question
             for qr in (question_results or []):
                 q_topic = (qr.topic or "general").strip()
                 t_slug = f"top-{q_topic.lower().replace(' ', '-')[:30]}"
@@ -457,16 +462,36 @@ class OAEvaluator:
                     topic_id=t_slug,
                     difficulty=qr.difficulty or "Medium",
                 )
+                err_tags: list[str] = []
                 if not qr.is_correct:
                     verdict_tag = qr.verdict or "wrong_answer"
+                    err_tags = [verdict_tag]
                     await SkillAnalyticsService.log_error_tags(
                         db=db,
                         user_id=user_id,
                         attempt_id=unique_attempt_key,
                         question_id=qr.question_id,
                         topic_id=t_slug,
-                        tags=[verdict_tag],
+                        tags=err_tags,
                     )
+                await record_attempt_event(
+                    db,
+                    user_id=user_id,
+                    item_id=str(qr.question_id),
+                    item_type=str(qr.section or "coding"),
+                    source="oa",
+                    session_id=attempt_id,
+                    verdict=str(qr.verdict or ("Accepted" if qr.is_correct else "Wrong Answer")),
+                    score=observed,
+                    partial=float(qr.partial_score) if qr.partial_score is not None else None,
+                    time_s=float(qr.time_spent_seconds) if qr.time_spent_seconds else None,
+                    n_submissions=1,
+                    error_tags=err_tags,
+                    topic_id=t_slug,
+                    difficulty=qr.difficulty or "Medium",
+                    company_id=company_id,
+                    source_event_key=unique_attempt_key,
+                )
 
             # 3. Update CandidateProfile cumulative stats
             prof_res = await db.execute(

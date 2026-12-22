@@ -22,6 +22,7 @@ from app.services.interview_engine.service import InterviewEngine
 from app.services.skill_model.analytics import SkillAnalyticsService
 from app.services.skill_model.elo import EloCalibrationService
 from app.services.taxonomy_service import sync_user_taxonomy_skills
+from app.services.hybrid.event_logger import record_attempt_event, sync_skill_bkt_fields
 
 router = APIRouter(prefix="/api/attempts", tags=["attempts"])
 
@@ -89,7 +90,7 @@ async def create_attempt(
     prior = float(skill.mastery_probability or 0.35) if skill else 0.35
     updated_p = update_mastery(prior, payload.correct, DEFAULT_BKT)
     if skill:
-        skill.mastery_probability = updated_p
+        sync_skill_bkt_fields(skill, updated_p)
         skill.attempts = int(skill.attempts or 0) + 1
         skill.updated_at = now
     else:
@@ -99,6 +100,8 @@ async def create_attempt(
             topic_name=canonical_tname,
             category=canonical_cat,
             mastery_probability=updated_p,
+            bkt_mastery=updated_p,
+            proficiency=updated_p,
             attempts=1,
             updated_at=now,
         )
@@ -125,6 +128,25 @@ async def create_attempt(
             topic_id=canonical_tid,
             tags=payload.error_tags,
         )
+
+    await record_attempt_event(
+        db,
+        user_id=user.id,
+        item_id=str(payload.question_id),
+        item_type="practice",
+        source="practice",
+        ts=now,
+        verdict="Accepted" if payload.correct else "Wrong Answer",
+        score=1.0 if payload.correct else 0.0,
+        partial=1.0 if payload.correct else 0.0,
+        time_s=float(payload.time_taken) if payload.time_taken else None,
+        n_submissions=int(payload.attempts or 1),
+        error_tags=list(payload.error_tags or ([] if payload.correct else ["wrong_answer"])),
+        topic_id=canonical_tid,
+        difficulty=payload.difficulty,
+        company_id=payload.company,
+        source_event_key=f"att:{attempt_id}",
+    )
 
     # 4. Aggregate CandidateProfile stats cleanly in SQL
     agg_row = (
