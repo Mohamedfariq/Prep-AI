@@ -492,3 +492,116 @@ class TestPhase3PointInTimeFeatures(unittest.IsolatedAsyncioTestCase):
             self.assertLess(float(np.dot(w_solve, np.asarray(emb_target))), 0.0)
 
         await engine_local.dispose()
+
+
+class TestPhase4ClustersAndPSolve(unittest.IsolatedAsyncioTestCase):
+    async def test_error_clusters_insufficient_guard_and_calibrated_p_solve(self):
+        import shutil
+        import tempfile
+        import numpy as np
+        import app.services.hybrid
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+        from app.models.hybrid import AttemptEvent, ErrorCluster, ModelRegistryEntry, UserErrorStat
+        from ml.recommend.error_clusters import build_point_in_time_snapshots, refresh_error_clusters_in_db
+        from ml.recommend.train_p_solve import register_model_in_db, train_calibrated_p_solve
+
+        # 1. Insufficient real data refuses to fabricate a model
+        tiny_res = train_calibrated_p_solve(
+            [{"user_id": "u1", "as_of": datetime.now(timezone.utc), "features": {}, "label_solved": 1}] * 15,
+            min_training_rows=120,
+        )
+        self.assertEqual(tiny_res["status"], "skipped_insufficient_data")
+        self.assertEqual(tiny_res["recommended_policy"], "cold_start")
+
+        # 2. Error clustering + user_error_stats in DB
+        engine_local = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with engine_local.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+        SessionLocal = async_sessionmaker(engine_local, class_=AsyncSession, expire_on_commit=False)
+        base_ts = datetime(2026, 6, 1, 10, 0, 0, tzinfo=timezone.utc)
+        rng = np.random.default_rng(42)
+
+        tmp_dir = Path(tempfile.mkdtemp(prefix="p4_art_"))
+        try:
+            async with SessionLocal() as db:
+                # 6 synthetic users x 28 chronological events for clean unit test of training pipeline
+                events_raw: list[dict] = []
+                for u_idx in range(6):
+                    uid = f"u-p4-{u_idx}"
+                    db.add(User(id=uid, name=uid, email=f"{uid}@example.com", password_hash="h", graduation_year=2025, branch="CSE"))
+                    ability = 0.25 + 0.12 * u_idx
+                    for s_idx in range(28):
+                        ts_ev = base_ts + timedelta(hours=u_idx * 30 + s_idx * 6)
+                        diff = ["Easy", "Medium", "Hard"][s_idx % 3]
+                        topic = ["Arrays", "Graphs", "Dynamic Programming"][s_idx % 3]
+                        p_true = min(0.95, max(0.05, ability + (0.25 if diff == "Easy" else (-0.2 if diff == "Hard" else 0.0))))
+                        solved = bool(rng.random() < p_true)
+                        err_tags = [] if solved else (["tle", "complexity"] if s_idx % 2 == 0 else ["edge_case", "wrong_answer"])
+                        ev_dict = {
+                            "user_id": uid,
+                            "item_id": f"q-{topic[:3].lower()}-{s_idx % 5}",
+                            "item_type": "coding",
+                            "topic_id": topic.lower().replace(" ", "-"),
+                            "difficulty": diff,
+                            "verdict": "Accepted" if solved else ("Time Limit Exceeded" if "tle" in err_tags else "Wrong Answer"),
+                            "score": 1.0 if solved else 0.15,
+                            "time_s": 700.0 if solved else 2400.0,
+                            "expected_time_s": 1800.0,
+                            "error_tags": err_tags,
+                            "source": "recommended",
+                            "ts": ts_ev,
+                        }
+                        events_raw.append(ev_dict)
+                        db.add(
+                            AttemptEvent(
+                                id=f"ev-{u_idx}-{s_idx}",
+                                user_id=uid,
+                                item_id=ev_dict["item_id"],
+                                item_type="coding",
+                                verdict=ev_dict["verdict"],
+                                score=ev_dict["score"],
+                                time_s=ev_dict["time_s"],
+                                expected_time_s=ev_dict["expected_time_s"],
+                                error_tags=err_tags,
+                                source="recommended",
+                                topic_id=ev_dict["topic_id"],
+                                difficulty=diff,
+                                ts=ts_ev,
+                                source_event_key=f"p4-{u_idx}-{s_idx}",
+                            )
+                        )
+                await db.commit()
+
+                ec_res = await refresh_error_clusters_in_db(db, n_clusters=4, model_version="ec-test-v1")
+                self.assertEqual(ec_res["status"], "ok")
+                clusters = (await db.execute(select(ErrorCluster))).scalars().all()
+                ustats = (await db.execute(select(UserErrorStat))).scalars().all()
+                self.assertEqual(len(clusters), 4)
+                self.assertGreater(len(ustats), 0)
+
+                centroids = [c.centroid for c in clusters]
+                snapshots = build_point_in_time_snapshots(events_raw, items_by_id={}, centroids=centroids, source="test")
+                self.assertEqual(len(snapshots), 168)
+
+                train_res = train_calibrated_p_solve(
+                    snapshots,
+                    min_training_rows=100,
+                    artifacts_dir=tmp_dir,
+                    source_tag="test",
+                )
+                self.assertEqual(train_res["status"], "ok", train_res)
+                self.assertEqual(train_res["split"]["train_val_user_overlap"], 0)
+                self.assertTrue(Path(train_res["artifact_path"]).exists())
+                self.assertIn("val_auc", train_res["metrics"])
+                self.assertIn("val_log_loss", train_res["metrics"])
+                self.assertIsNotNone(train_res["mlflow_run_id"])
+
+                reg_entry = await register_model_in_db(db, train_res, activate=True)
+                self.assertIsNotNone(reg_entry)
+                rows = (await db.execute(select(ModelRegistryEntry).where(ModelRegistryEntry.is_active.is_(True)))).scalars().all()
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0].version, train_res["version"])
+        finally:
+            await engine_local.dispose()
+            shutil.rmtree(tmp_dir, ignore_errors=True)
