@@ -293,6 +293,7 @@ async def generate_recommendations_bundle(
         return {
             "requires_diagnostic": True,
             "questions": [],
+            "topic_wise_suggestions": [],
             "ablation": {"mode": get_settings().resolved_recommender_policy, "mmr_enabled": True},
             "summary": {
                 "count": 0,
@@ -836,8 +837,21 @@ async def generate_recommendations_bundle(
         else unique_topics
     )
 
+    from app.recommendation.topic_wise import build_topic_wise_suggestions
+
+    topic_wise_suggestions = await build_topic_wise_suggestions(
+        db=db,
+        user_id=user_id,
+        company_id=company_id,
+        per_topic=3,
+        skill_data=skill_snapshot,
+        solved_ids=solved_ids,
+        company_topic_weights=topic_weights,
+    )
+
     return {
         "questions": clean_questions,
+        "topic_wise_suggestions": topic_wise_suggestions,
         "ablation": ablation_info,
         "summary": {
             "count": len(clean_questions),

@@ -144,9 +144,42 @@ export interface PersonalizationSummary {
   company_topic_weights: Record<string, number>;
 }
 
+export interface TopicSuggestionQuestion {
+  question_id: string;
+  question_key?: string;
+  title: string;
+  topic: string;
+  topic_id?: string;
+  category?: string;
+  difficulty: string;
+  company: string;
+  question_type?: 'coding' | 'mcq' | string;
+  has_executable_tests?: boolean;
+  leetcode_url?: string | null;
+  estimated_minutes?: number;
+  score: number;
+  reasons?: string[];
+  reason: string;
+}
+
+export interface TopicSuggestionGroup {
+  topic_id: string;
+  topic_name: string;
+  category: 'DSA' | 'CS Fundamentals' | 'Languages' | string;
+  proficiency: number;
+  raw_mastery: number;
+  attempts: number;
+  mistake_count: number;
+  company_weight: number;
+  priority_score: number;
+  status_label: string;
+  questions: TopicSuggestionQuestion[];
+}
+
 export interface PersonalizationBundle {
   requires_diagnostic?: boolean;
   questions: Recommendation[];
+  topic_wise_suggestions?: TopicSuggestionGroup[];
   plan_weights: Record<string, number>;
   mock_blueprint: Record<string, any>;
   reasons: string[];

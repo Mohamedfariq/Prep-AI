@@ -315,6 +315,7 @@ class LearningGainRecommender:
             return {
                 "requires_diagnostic": True,
                 "questions": [],
+                "topic_wise_suggestions": [],
                 "ablation": {"mode": policy_mode, "policy": policy_mode, "mmr_enabled": True},
                 "summary": {
                     "count": 0,
@@ -513,6 +514,7 @@ class LearningGainRecommender:
         if not pool:
             return {
                 "questions": [],
+                "topic_wise_suggestions": [],
                 "ablation": {"mode": effective_policy, "policy": effective_policy, "fallback": fallback_note},
                 "summary": {
                     "count": 0,
@@ -804,8 +806,21 @@ class LearningGainRecommender:
             }
             for sk in sorted(skill_items, key=lambda x: float(x["prerequisite_adjusted_mastery"]))[:6]
         ]
+        from app.recommendation.topic_wise import build_topic_wise_suggestions
+
+        topic_wise_suggestions = await build_topic_wise_suggestions(
+            db=db,
+            user_id=user_id,
+            company_id=company_id,
+            per_topic=3,
+            skill_data=skill_data,
+            solved_ids=solved_ids,
+            company_topic_weights=topic_weights,
+        )
+
         return {
             "questions": clean_questions,
+            "topic_wise_suggestions": topic_wise_suggestions,
             "ablation": {"mode": effective_policy, "policy": effective_policy, "fallback": fallback_note, "mmr_enabled": True},
             "summary": {
                 "count": len(clean_questions),

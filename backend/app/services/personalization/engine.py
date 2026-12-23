@@ -118,6 +118,7 @@ async def personalize(
         return {
             "requires_diagnostic": True,
             "questions": [],
+            "topic_wise_suggestions": [],
             "plan_weights": {},
             "plan_weight_details": [],
             "mock_blueprint": await OASelector.get_company_blueprint(db, None),
@@ -203,6 +204,7 @@ async def personalize(
 
     return {
         "questions": rec_bundle["questions"],
+        "topic_wise_suggestions": rec_bundle.get("topic_wise_suggestions", []),
         "plan_weights": plan_weights_bundle["normalized_weights"],
         "plan_weight_details": plan_weights_bundle["details"],
         "mock_blueprint": mock_blueprint,

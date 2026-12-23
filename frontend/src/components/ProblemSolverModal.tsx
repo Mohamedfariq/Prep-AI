@@ -29,6 +29,7 @@ interface SampleCase {
 
 interface ProblemDetailPayload {
   question_id: string;
+  question_type?: 'coding' | 'mcq' | string;
   title: string;
   difficulty: string;
   topics: string[];
@@ -37,6 +38,7 @@ interface ProblemDetailPayload {
   has_executable_tests: boolean;
   description: string;
   constraints: string[];
+  options?: string[];
   starter_code: Record<string, string>;
   visible_test_cases: SampleCase[];
 }
@@ -67,6 +69,15 @@ export function ProblemSolverModal({
   const [runOutput, setRunOutput] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
   const [selectedErrorTag, setSelectedErrorTag] = useState<string>('');
+  const [selectedMcqIdx, setSelectedMcqIdx] = useState<number | null>(null);
+  const [mcqSubmission, setMcqSubmission] = useState<{
+    summary: string;
+    data: any;
+    correct: boolean;
+    correct_index?: number;
+    explanation?: string;
+    skillChanges?: string;
+  } | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -77,6 +88,8 @@ export function ProblemSolverModal({
     setLoadError(null);
     setRunOutput(null);
     setSelectedErrorTag('');
+    setSelectedMcqIdx(null);
+    setMcqSubmission(null);
     setElapsedSeconds(0);
 
     api
@@ -150,11 +163,17 @@ export function ProblemSolverModal({
 
   async function handleSubmit(explicitOutcome?: boolean) {
     if (!problem) return;
+    if (problem.question_type === 'mcq' && selectedMcqIdx === null) {
+      setLoadError('Please select an answer option first.');
+      return;
+    }
     try {
       setSubmitting(true);
+      setLoadError(null);
       const res = await api.post(`/api/recommendations/${problem.question_id}/submit-attempt`, {
         code: codeByLang[language] || '',
         language,
+        ...(problem.question_type === 'mcq' && selectedMcqIdx !== null ? { selected_index: selectedMcqIdx } : {}),
         time_spent_seconds: Math.max(10, elapsedSeconds),
         ...(explicitOutcome !== undefined ? { marked_solved: explicitOutcome } : {}),
         error_tags: selectedErrorTag ? [selectedErrorTag] : [],
@@ -169,6 +188,18 @@ export function ProblemSolverModal({
       const summary = `${data.correct ? 'Solved' : 'Attempted'}: ${problem.title} (${data.verdict})${
         skillChanges ? ` • ${skillChanges}` : ''
       }${newElo ? ` • Elo ${Math.round(newElo)}` : ''}`;
+
+      if (problem.question_type === 'mcq' && data.mcq_feedback) {
+        setMcqSubmission({
+          summary,
+          data,
+          correct: Boolean(data.correct),
+          correct_index: data.mcq_feedback.correct_index,
+          explanation: data.mcq_feedback.explanation,
+          skillChanges,
+        });
+        return;
+      }
       onSubmitted(summary, data);
     } catch (err: any) {
       setLoadError(err?.response?.data?.detail || 'Failed to submit problem attempt.');
@@ -239,7 +270,118 @@ export function ProblemSolverModal({
       {/* Main Split Workspace */}
       {loading ? (
         <div className="flex-1 grid place-items-center">
-          <LoadingState label="Loading fullscreen coding environment..." />
+          <LoadingState label="Loading fullscreen workspace..." />
+        </div>
+      ) : problem?.question_type === 'mcq' ? (
+        <div className="flex-1 overflow-y-auto bg-[#0B0D12] p-6 sm:p-10">
+          <div className="max-w-3xl mx-auto space-y-6 rounded-3xl border border-white/[0.08] bg-white/[0.02] p-6 sm:p-8">
+            <div className="flex flex-wrap items-center gap-2">
+              {problem.topics.map((t) => (
+                <span
+                  key={t}
+                  className="px-2.5 py-0.5 rounded-md bg-[#8B5CF6]/15 border border-[#8B5CF6]/25 text-[11px] font-mono text-[#C4B5FD]"
+                >
+                  {t}
+                </span>
+              ))}
+              {problem.companies.map((c) => (
+                <span
+                  key={c}
+                  className="px-2.5 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-zinc-300"
+                >
+                  {c}
+                </span>
+              ))}
+            </div>
+
+            {loadError && (
+              <div className="rounded-2xl border border-rose-500/20 bg-rose-500/10 p-3.5 text-xs text-rose-300">
+                {loadError}
+              </div>
+            )}
+
+            <p className="text-base sm:text-lg text-zinc-100 leading-relaxed whitespace-pre-wrap">
+              {problem.description}
+            </p>
+
+            <div className="space-y-3">
+              {(problem.options || []).map((opt, idx) => {
+                const isSelected = selectedMcqIdx === idx;
+                const isSubmitted = Boolean(mcqSubmission);
+                const isRightOption = isSubmitted && mcqSubmission?.correct_index === idx;
+                const isWrongChoice = isSubmitted && isSelected && !isRightOption;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    disabled={isSubmitted}
+                    onClick={() => setSelectedMcqIdx(idx)}
+                    className={`w-full text-left rounded-2xl border px-4 py-3.5 text-sm transition flex items-start gap-3 ${
+                      isRightOption
+                        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-100'
+                        : isWrongChoice
+                        ? 'border-rose-500/50 bg-rose-500/15 text-rose-100'
+                        : isSelected
+                        ? 'border-[#8B5CF6] bg-[#8B5CF6]/15 text-white'
+                        : 'border-white/[0.08] bg-white/[0.03] text-zinc-200 hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    <span className="font-mono text-xs px-2 py-0.5 rounded-md bg-white/[0.06] text-zinc-300 shrink-0">
+                      {String.fromCharCode(65 + idx)}
+                    </span>
+                    <span className="leading-relaxed">{opt}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {mcqSubmission && (
+              <div
+                className={`rounded-2xl border p-4 space-y-2 text-xs leading-relaxed ${
+                  mcqSubmission.correct
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-100'
+                    : 'border-amber-500/30 bg-amber-500/10 text-amber-100'
+                }`}
+              >
+                <div className="font-semibold text-sm flex items-center gap-2">
+                  {mcqSubmission.correct ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                  ) : (
+                    <XCircle className="h-4 w-4 text-rose-400" />
+                  )}
+                  <span>{mcqSubmission.correct ? 'Correct Answer!' : 'Incorrect — Review Concept'}</span>
+                </div>
+                {mcqSubmission.explanation && <p className="text-zinc-200">{mcqSubmission.explanation}</p>}
+                {mcqSubmission.skillChanges && (
+                  <div className="font-mono text-[11px] text-emerald-300 pt-1">
+                    Updated Skill: {mcqSubmission.skillChanges}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-3 pt-2 border-t border-white/[0.06]">
+              {!mcqSubmission ? (
+                <button
+                  type="button"
+                  disabled={submitting || selectedMcqIdx === null}
+                  onClick={() => handleSubmit()}
+                  className="primary-btn text-xs py-2.5 px-5 flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  {submitting ? 'Submitting...' : 'Submit Answer & Update Skills'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onSubmitted(mcqSubmission.summary, mcqSubmission.data)}
+                  className="primary-btn text-xs py-2.5 px-5 flex items-center gap-1.5"
+                >
+                  <CheckCircle2 className="h-4 w-4" /> Done &amp; Refresh Recommendations
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       ) : (
         <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[44%_56%]">

@@ -24,6 +24,8 @@ export function Recommendations() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [bundle, setBundle] = useState<PersonalizationBundle | null>(null);
   const [items, setItems] = useState<Recommendation[]>([]);
+  const [viewMode, setViewMode] = useState<'topic' | 'pack'>('topic');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'DSA' | 'CS Fundamentals' | 'Languages'>('all');
   const [dailyMinutes, setDailyMinutes] = useState<number>(300);
   const [companyFilter, setCompanyFilter] = useState<string>('all');
   const [loading, setLoading] = useState(true);
@@ -103,6 +105,16 @@ export function Recommendations() {
 
   const summary = bundle?.summary;
   const utilization = summary?.budget_utilization_percent ?? 0;
+  const allTopicGroups = bundle?.topic_wise_suggestions || [];
+  const filteredTopicGroups = allTopicGroups.filter(
+    (g) => categoryFilter === 'all' || g.category === categoryFilter,
+  );
+  const categoryCounts = {
+    all: allTopicGroups.length,
+    DSA: allTopicGroups.filter((g) => g.category === 'DSA').length,
+    'CS Fundamentals': allTopicGroups.filter((g) => g.category === 'CS Fundamentals').length,
+    Languages: allTopicGroups.filter((g) => g.category === 'Languages').length,
+  };
 
   return (
     <div className="space-y-6 w-full min-w-0 pb-16">
@@ -267,7 +279,7 @@ export function Recommendations() {
         </section>
       )}
 
-      {/* Question Cards Grid */}
+      {/* Question Cards Section: Topic-Wise (3 Questions per Topic across All Domains) or Daily Pack */}
       {bundle?.requires_diagnostic || summary?.requires_diagnostic ? (
         <EmptyState
           title="Complete the Diagnostic Assessment first"
@@ -278,135 +290,303 @@ export function Recommendations() {
             </Link>
           }
         />
-      ) : items.length > 0 ? (
-        <div className="grid gap-5 xl:grid-cols-2">
-          {items.map((item) => {
-            const diffBadge =
-              item.difficulty === 'Easy'
-                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
-                : item.difficulty === 'Hard'
-                ? 'bg-rose-500/10 text-rose-300 border-rose-500/20'
-                : 'bg-amber-500/10 text-amber-300 border-amber-500/20';
-            const cardId = item._id || item.question_id;
-            const reasonsList = item.reasons?.length ? item.reasons : [item.reason];
-
-            return (
-              <article
-                className="rounded-3xl bg-white/[0.02] backdrop-blur-xl border border-white/[0.06] p-6 hover:bg-white/[0.04] hover:border-white/[0.12] transition-all flex flex-col justify-between"
-                key={cardId}
-              >
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="px-2 py-0.5 rounded-md bg-white/[0.05] text-[10px] font-mono text-[#C4B5FD]">
-                        {item.company || 'Multi-Company'}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md bg-white/[0.04] text-[10px] font-mono text-zinc-300">
-                        {item.topic}
-                      </span>
-                      <span className={`px-2 py-0.5 rounded-md border text-[10px] font-mono ${diffBadge}`}>
-                        {item.difficulty}
-                      </span>
-                      {item.policy && (
-                        <span
-                          title={`Selection policy: ${item.policy}${item.model_version ? ` (${item.model_version})` : ''}`}
-                          className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[10px] font-mono text-zinc-400"
-                        >
-                          {item.policy}
-                        </span>
-                      )}
-                      {item.is_exploration && (
-                        <span
-                          title="Thompson sampling exploration slot"
-                          className="px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/20 text-[10px] font-mono text-sky-300"
-                        >
-                          Exploration
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-400">
-                      <span className="flex items-center gap-1 text-zinc-500">
-                        <Clock className="h-3 w-3" /> ~{item.estimated_minutes || 30}m
-                      </span>
-                      {typeof item.p_solve === 'number' && (
-                        <span
-                          title="Predicted probability of solving within target time"
-                          className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-zinc-300"
-                        >
-                          P(solve) {Math.round(item.p_solve * 100)}%
-                        </span>
-                      )}
-                      <span
-                        title={`Why recommended: ${reasonsList.join(' • ')}`}
-                        className="px-2 py-0.5 rounded-md bg-[#8B5CF6]/15 border border-[#8B5CF6]/30 text-[#C4B5FD] font-medium cursor-help"
-                      >
-                        Score {Math.round((item.score || 0) * 100)}%
-                      </span>
-                    </div>
-                  </div>
-
-                  <h2 className="text-lg font-medium text-zinc-100 leading-snug font-display">{item.title}</h2>
-
-                  <ul className="mt-3 space-y-1.5">
-                    {reasonsList.slice(0, 3).map((r, idx) => (
-                      <li key={idx} className="flex items-start gap-2 text-xs text-zinc-400 leading-relaxed">
-                        <Sparkles className="h-3.5 w-3.5 text-[#A78BFA] shrink-0 mt-0.5" />
-                        <span>{r}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-white/[0.06]">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setActiveQuestionId(item.question_id)}
-                      className="primary-btn text-xs py-2 px-4 flex items-center gap-1.5"
-                    >
-                      <Code2 className="h-3.5 w-3.5" /> Solve
-                    </button>
-                    {item.leetcode_url && (
-                      <a
-                        href={item.leetcode_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="secondary-btn text-xs py-2 px-3 flex items-center gap-1"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" /> LeetCode
-                      </a>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      className="px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.08] text-zinc-300 hover:bg-white/[0.08] hover:text-white text-xs font-medium flex items-center gap-1.5 transition-all"
-                      onClick={() => handleAction(cardId, 'save')}
-                    >
-                      <Bookmark className="h-3.5 w-3.5" /> Save
-                    </button>
-                    <button
-                      className="px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.08] text-zinc-300 hover:border-rose-500/40 hover:text-rose-400 text-xs font-medium flex items-center gap-1.5 transition-all"
-                      onClick={() => handleAction(cardId, 'dismiss')}
-                    >
-                      <X className="h-3.5 w-3.5" /> Dismiss
-                    </button>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
       ) : (
-        <EmptyState
-          title="No unsolved recommendations match the current filter."
-          body="Try expanding your daily time budget or switching back to All Companies."
-          action={
-            <button onClick={handleRefresh} className="primary-btn text-xs py-2 px-4">
-              Refresh Recommendations
-            </button>
-          }
-        />
+        <div className="space-y-5">
+          {/* View Mode + Domain Category Filter Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {(['all', 'DSA', 'CS Fundamentals', 'Languages'] as const).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setCategoryFilter(cat);
+                    setViewMode('topic');
+                  }}
+                  className={`px-3.5 py-1.5 rounded-xl border text-xs font-medium transition ${
+                    viewMode === 'topic' && categoryFilter === cat
+                      ? 'bg-[#8B5CF6]/20 border-[#8B5CF6]/50 text-[#C4B5FD]'
+                      : 'bg-white/[0.03] border-white/[0.08] text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {cat === 'all' ? 'All Domains' : cat} ({categoryCounts[cat]})
+                </button>
+              ))}
+            </div>
+
+            <div className="inline-flex rounded-xl bg-white/[0.03] border border-white/[0.08] p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setViewMode('topic')}
+                className={`px-3 py-1 rounded-lg font-medium transition ${
+                  viewMode === 'topic' ? 'bg-[#8B5CF6]/20 text-[#C4B5FD]' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                Topic-Wise (3 / Topic)
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('pack')}
+                className={`px-3 py-1 rounded-lg font-medium transition ${
+                  viewMode === 'pack' ? 'bg-[#8B5CF6]/20 text-[#C4B5FD]' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                Daily Budget Pack ({items.length})
+              </button>
+            </div>
+          </div>
+
+          {viewMode === 'topic' ? (
+            filteredTopicGroups.length > 0 ? (
+              <div className="space-y-5">
+                {filteredTopicGroups.map((group) => {
+                  const pct = Math.round((group.proficiency || 0) * 100);
+                  const rawPct = Math.round((group.raw_mastery || 0) * 100);
+                  const statusColor =
+                    group.proficiency < 0.5
+                      ? 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                      : group.proficiency < 0.75
+                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300';
+
+                  return (
+                    <section
+                      key={group.topic_id}
+                      className="rounded-3xl bg-white/[0.02] backdrop-blur-xl border border-white/[0.06] p-5 sm:p-6 space-y-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3.5">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <h2 className="text-lg font-medium text-zinc-100 font-display">{group.topic_name}</h2>
+                          <span className="px-2.5 py-0.5 rounded-md bg-white/[0.05] border border-white/[0.08] text-[10px] font-mono text-[#C4B5FD]">
+                            {group.category}
+                          </span>
+                          <span className={`px-2.5 py-0.5 rounded-md border text-[10px] font-mono ${statusColor}`}>
+                            {group.status_label} • {pct}%
+                          </span>
+                          {group.mistake_count > 0 && (
+                            <span className="px-2 py-0.5 rounded-md bg-rose-500/10 border border-rose-500/20 text-[10px] font-mono text-rose-300">
+                              {group.mistake_count} Mistake Tag{group.mistake_count > 1 ? 's' : ''}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] font-mono text-zinc-400">
+                          BKT {rawPct}% • {group.attempts} attempt{group.attempts === 1 ? '' : 's'} • {group.questions.length} suggested
+                        </div>
+                      </div>
+
+                      <div className="grid gap-4 md:grid-cols-3">
+                        {group.questions.map((q) => {
+                          const qDiffBadge =
+                            q.difficulty === 'Easy'
+                              ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+                              : q.difficulty === 'Hard'
+                              ? 'bg-rose-500/10 text-rose-300 border-rose-500/20'
+                              : 'bg-amber-500/10 text-amber-300 border-amber-500/20';
+
+                          return (
+                            <article
+                              key={`${group.topic_id}-${q.question_id}`}
+                              className="rounded-2xl bg-white/[0.03] border border-white/[0.07] p-4 flex flex-col justify-between gap-3 hover:border-white/[0.14] transition-all"
+                            >
+                              <div className="space-y-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <span className="px-2 py-0.5 rounded-md bg-white/[0.05] text-[10px] font-mono text-zinc-300 truncate max-w-[140px]">
+                                    {q.company}
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="px-2 py-0.5 rounded-md bg-[#8B5CF6]/15 text-[10px] font-mono text-[#C4B5FD] uppercase">
+                                      {q.question_type === 'mcq' ? 'Concept MCQ' : 'Coding'}
+                                    </span>
+                                    <span className={`px-2 py-0.5 rounded-md border text-[10px] font-mono ${qDiffBadge}`}>
+                                      {q.difficulty}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <h3 className="text-sm font-medium text-zinc-100 leading-snug line-clamp-3">
+                                  {q.title}
+                                </h3>
+
+                                <p className="text-[11px] text-zinc-400 leading-relaxed flex items-start gap-1.5">
+                                  <Sparkles className="h-3 w-3 text-[#A78BFA] shrink-0 mt-0.5" />
+                                  <span>{(q.reasons && q.reasons[0]) || q.reason}</span>
+                                </p>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-white/[0.06]">
+                                <span className="text-[10px] font-mono text-zinc-500 flex items-center gap-1">
+                                  <Clock className="h-3 w-3" /> ~{q.estimated_minutes || 20}m
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  {q.leetcode_url && (
+                                    <a
+                                      href={q.leetcode_url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="secondary-btn text-[11px] py-1.5 px-2.5 flex items-center gap-1"
+                                    >
+                                      <ExternalLink className="h-3 w-3" /> LC
+                                    </a>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveQuestionId(q.question_id)}
+                                    className="primary-btn text-[11px] py-1.5 px-3.5 flex items-center gap-1.5"
+                                  >
+                                    <Code2 className="h-3 w-3" /> Solve
+                                  </button>
+                                </div>
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            ) : (
+              <EmptyState
+                title="No topic-wise questions found for this category."
+                body="Try switching to All Domains or refreshing recommendations."
+                action={
+                  <button onClick={() => setCategoryFilter('all')} className="primary-btn text-xs py-2 px-4">
+                    Show All Domains
+                  </button>
+                }
+              />
+            )
+          ) : items.length > 0 ? (
+            <div className="grid gap-5 xl:grid-cols-2">
+              {items.map((item) => {
+                const diffBadge =
+                  item.difficulty === 'Easy'
+                    ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+                    : item.difficulty === 'Hard'
+                    ? 'bg-rose-500/10 text-rose-300 border-rose-500/20'
+                    : 'bg-amber-500/10 text-amber-300 border-amber-500/20';
+                const cardId = item._id || item.question_id;
+                const reasonsList = item.reasons?.length ? item.reasons : [item.reason];
+
+                return (
+                  <article
+                    className="rounded-3xl bg-white/[0.02] backdrop-blur-xl border border-white/[0.06] p-6 hover:bg-white/[0.04] hover:border-white/[0.12] transition-all flex flex-col justify-between"
+                    key={cardId}
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="px-2 py-0.5 rounded-md bg-white/[0.05] text-[10px] font-mono text-[#C4B5FD]">
+                            {item.company || 'Multi-Company'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-white/[0.04] text-[10px] font-mono text-zinc-300">
+                            {item.topic}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-md border text-[10px] font-mono ${diffBadge}`}>
+                            {item.difficulty}
+                          </span>
+                          {item.policy && (
+                            <span
+                              title={`Selection policy: ${item.policy}${item.model_version ? ` (${item.model_version})` : ''}`}
+                              className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[10px] font-mono text-zinc-400"
+                            >
+                              {item.policy}
+                            </span>
+                          )}
+                          {item.is_exploration && (
+                            <span
+                              title="Thompson sampling exploration slot"
+                              className="px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/20 text-[10px] font-mono text-sky-300"
+                            >
+                              Exploration
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-400">
+                          <span className="flex items-center gap-1 text-zinc-500">
+                            <Clock className="h-3 w-3" /> ~{item.estimated_minutes || 30}m
+                          </span>
+                          {typeof item.p_solve === 'number' && (
+                            <span
+                              title="Predicted probability of solving within target time"
+                              className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-zinc-300"
+                            >
+                              P(solve) {Math.round(item.p_solve * 100)}%
+                            </span>
+                          )}
+                          <span
+                            title={`Why recommended: ${reasonsList.join(' • ')}`}
+                            className="px-2 py-0.5 rounded-md bg-[#8B5CF6]/15 border border-[#8B5CF6]/30 text-[#C4B5FD] font-medium cursor-help"
+                          >
+                            Score {Math.round((item.score || 0) * 100)}%
+                          </span>
+                        </div>
+                      </div>
+
+                      <h2 className="text-lg font-medium text-zinc-100 leading-snug font-display">{item.title}</h2>
+
+                      <ul className="mt-3 space-y-1.5">
+                        {reasonsList.slice(0, 3).map((r, idx) => (
+                          <li key={idx} className="flex items-start gap-2 text-xs text-zinc-400 leading-relaxed">
+                            <Sparkles className="h-3.5 w-3.5 text-[#A78BFA] shrink-0 mt-0.5" />
+                            <span>{r}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="mt-5 flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-white/[0.06]">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setActiveQuestionId(item.question_id)}
+                          className="primary-btn text-xs py-2 px-4 flex items-center gap-1.5"
+                        >
+                          <Code2 className="h-3.5 w-3.5" /> Solve
+                        </button>
+                        {item.leetcode_url && (
+                          <a
+                            href={item.leetcode_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="secondary-btn text-xs py-2 px-3 flex items-center gap-1"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" /> LeetCode
+                          </a>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          className="px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.08] text-zinc-300 hover:bg-white/[0.08] hover:text-white text-xs font-medium flex items-center gap-1.5 transition-all"
+                          onClick={() => handleAction(cardId, 'save')}
+                        >
+                          <Bookmark className="h-3.5 w-3.5" /> Save
+                        </button>
+                        <button
+                          className="px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.08] text-zinc-300 hover:border-rose-500/40 hover:text-rose-400 text-xs font-medium flex items-center gap-1.5 transition-all"
+                          onClick={() => handleAction(cardId, 'dismiss')}
+                        >
+                          <X className="h-3.5 w-3.5" /> Dismiss
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <EmptyState
+              title="No unsolved recommendations match the current filter."
+              body="Try expanding your daily time budget or switching back to All Companies."
+              action={
+                <button onClick={handleRefresh} className="primary-btn text-xs py-2 px-4">
+                  Refresh Recommendations
+                </button>
+              }
+            />
+          )}
+        </div>
       )}
 
       {/* Fullscreen Problem Solver Workspace */}

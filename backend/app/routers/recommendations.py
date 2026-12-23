@@ -29,6 +29,7 @@ from app.routers.dependencies import get_current_user
 from app.schemas.recommendations import RecommendationAction
 from app.services.interview_engine.service import InterviewEngine
 from app.services.oa_engine.coding_bank import CodingBank
+from app.services.oa_engine.cs_mcq_bank import CSMCQBank
 from app.services.personalization.ablation import run_ablation_comparison
 from app.services.personalization.engine import personalize
 from app.services.planner.service import PreparationPlanService
@@ -66,6 +67,7 @@ class RecommendationRunCodeRequest(BaseModel):
 class RecommendationSubmitRequest(BaseModel):
     code: str = ""
     language: str = "python"
+    selected_index: int | None = None
     time_spent_seconds: int = Field(default=60, ge=0, le=14400)
     marked_solved: bool | None = None
     error_tags: list[str] = Field(default_factory=list)
@@ -322,7 +324,28 @@ async def get_recommended_problem_detail(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Returns full coding prompt, sample cases, starter code, and LeetCode link for solving."""
+    """Returns full coding prompt, sample cases, starter code, or curated MCQ details for solving."""
+    mcq = CSMCQBank.get_by_id(question_id)
+    if mcq:
+        return {
+            "question_id": mcq.id,
+            "question_type": "mcq",
+            "title": f"{mcq.topic} Concept Check",
+            "difficulty": mcq.difficulty,
+            "topics": [mcq.topic],
+            "companies": [f"{mcq.category} Fundamentals"],
+            "leetcode_url": None,
+            "has_executable_tests": False,
+            "description": mcq.question,
+            "constraints": [
+                "Select the best single-choice option and submit to update your skill profile.",
+                "Instant technical explanation is revealed immediately after submission.",
+            ],
+            "options": mcq.options,
+            "starter_code": {},
+            "visible_test_cases": [],
+        }
+
     q_row = (
         await db.execute(
             select(Question).where(
@@ -378,6 +401,7 @@ async def get_recommended_problem_detail(
 
     return {
         "question_id": q_row.question_id if q_row else (cb.id if cb else question_id),
+        "question_type": "coding",
         "title": final_title,
         "difficulty": difficulty,
         "topics": topics,
@@ -477,6 +501,7 @@ async def submit_recommended_problem_attempt(
     - CandidateProfile totals & marks Recommendation status = 'completed'
     """
     now = datetime.now(timezone.utc)
+    mcq = CSMCQBank.get_by_id(question_id)
     q_row = (
         await db.execute(
             select(Question).where(
@@ -493,20 +518,44 @@ async def submit_recommended_problem_attempt(
         )
     ).scalars().all()
     rec_first = rec_rows[0] if rec_rows else None
-    title = (q_row.title if q_row else None) or (rec_first.title if rec_first else None)
-    cb = _match_coding_bank(q_row.question_id if q_row else question_id, title=title)
+    title = (mcq.topic if mcq else None) or (q_row.title if q_row else None) or (rec_first.title if rec_first else None)
+    cb = None if mcq else _match_coding_bank(q_row.question_id if q_row else question_id, title=title)
 
-    if not q_row and not rec_first and not cb:
+    if not mcq and not q_row and not rec_first and not cb:
         raise HTTPException(status_code=404, detail="Recommended problem not found")
 
-    topics = (q_row.topics if q_row and q_row.topics else None) or (cb.topics if cb else None) or ([rec_first.topic] if rec_first else ["Algorithms"])
-    difficulty = (q_row.difficulty if q_row else None) or (cb.difficulty if cb else None) or (rec_first.difficulty if rec_first else "Medium")
+    topics = (
+        ([mcq.topic] if mcq else None)
+        or (q_row.topics if q_row and q_row.topics else None)
+        or (cb.topics if cb else None)
+        or ([rec_first.topic] if rec_first else ["Algorithms"])
+    )
+    difficulty = (
+        (mcq.difficulty if mcq else None)
+        or (q_row.difficulty if q_row else None)
+        or (cb.difficulty if cb else None)
+        or (rec_first.difficulty if rec_first else "Medium")
+    )
     primary_topic_name = str(topics[0] if topics else "Arrays")
-    companies = (q_row.companies if q_row and q_row.companies else None) or (cb.companies if cb else None) or ([rec_first.company] if rec_first and rec_first.company else [])
+    companies = (
+        (q_row.companies if q_row and q_row.companies else None)
+        or (cb.companies if cb else None)
+        or ([rec_first.company] if rec_first and rec_first.company else [])
+    )
     company_name = str(companies[0]) if companies else None
 
     exec_summary: dict[str, Any] | None = None
-    if cb and payload.code.strip() and payload.marked_solved is None:
+    mcq_feedback: dict[str, Any] | None = None
+    if mcq and payload.selected_index is not None:
+        is_correct = int(payload.selected_index) == int(mcq.correct_index)
+        observed_score = 1.0 if is_correct else 0.0
+        verdict = "Accepted" if is_correct else "Wrong Answer"
+        mcq_feedback = {
+            "selected_index": int(payload.selected_index),
+            "correct_index": int(mcq.correct_index),
+            "explanation": mcq.explanation,
+        }
+    elif cb and payload.code.strip() and payload.marked_solved is None:
         all_cases = list(cb.visible_test_cases) + list(cb.hidden_test_cases)
         exec_res = await Judge0Client.execute_code(
             code=payload.code,
@@ -539,7 +588,7 @@ async def submit_recommended_problem_attempt(
     canonical_cat = mapped[0][2] if mapped else "DSA"
 
     attempt_id = str(uuid.uuid4())
-    resolved_qid = q_row.question_id if q_row else (cb.id if cb else question_id)
+    resolved_qid = mcq.id if mcq else (q_row.question_id if q_row else (cb.id if cb else question_id))
     attempt = CandidateAttempt(
         id=attempt_id,
         user_id=user.id,
@@ -627,7 +676,7 @@ async def submit_recommended_problem_attempt(
         db,
         user_id=user.id,
         item_id=resolved_qid,
-        item_type="coding",
+        item_type="cs_mcq" if mcq else "coding",
         source="recommended",
         session_id=payload.plan_id,
         ts=now,
@@ -749,10 +798,12 @@ async def submit_recommended_problem_attempt(
     return {
         "attempt_id": attempt_id,
         "question_id": resolved_qid,
+        "question_type": "mcq" if mcq else "coding",
         "correct": is_correct,
         "verdict": verdict,
         "observed_score": observed_score,
         "execution": exec_summary,
+        "mcq_feedback": mcq_feedback,
         "updated_skills": updated_skills,
         "elo_update": elo_update,
     }

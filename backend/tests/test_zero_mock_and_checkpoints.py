@@ -420,3 +420,54 @@ class TestZeroMockAndCheckpoints(unittest.IsolatedAsyncioTestCase):
             with patch("app.routers.interview.VoiceService.synthesize_neural_speech", new=AsyncMock(return_value=None)):
                 tts_fb = await client.post("/api/interview/chk-iv-1/tts", json={"text": "Tell me about your project."})
                 self.assertEqual(tts_fb.status_code, 204)
+
+    async def test_5_topic_wise_3_per_topic_multidomain_and_mcq_solver(self):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            # 1. Unassessed user has empty topic_wise_suggestions
+            self.active_user = self.user_new
+            new_res = (await client.get("/api/recommendations/personalized?company_id=all")).json()
+            self.assertTrue(new_res.get("requires_diagnostic"))
+            self.assertEqual(new_res.get("topic_wise_suggestions"), [])
+
+            # 2. Assessed user gets topic-wise suggestions (3 per topic) across DSA, CS Fundamentals, & Languages
+            self.active_user = self.user_arrays_weak
+            rec_res = await client.get("/api/recommendations/personalized?company_id=all")
+            self.assertEqual(rec_res.status_code, 200, rec_res.text)
+            tw = rec_res.json().get("topic_wise_suggestions") or []
+            cats = {g["category"] for g in tw}
+            self.assertIn("DSA", cats)
+            self.assertIn("CS Fundamentals", cats)
+            self.assertIn("Languages", cats)
+
+            # Every CS/Language curated topic with >=3 items has 3 suggestions
+            by_tid = {g["topic_id"]: g for g in tw}
+            for non_dsa_tid in ("operating-systems", "concurrency-sync", "computer-networks", "python-lang", "java-lang", "sql-queries"):
+                self.assertIn(non_dsa_tid, by_tid)
+                self.assertEqual(len(by_tid[non_dsa_tid]["questions"]), 3)
+
+            # Weakness ordering: arrays (0.14) appears well before dynamic-programming (0.92)
+            tid_order = [g["topic_id"] for g in tw]
+            self.assertLess(tid_order.index("arrays"), tid_order.index("dynamic-programming"))
+
+            # 3. Solve a non-DSA MCQ (`lang-py-gil`) via /problem & /submit-attempt and verify skill update
+            prob_res = await client.get("/api/recommendations/lang-py-gil/problem")
+            self.assertEqual(prob_res.status_code, 200, prob_res.text)
+            prob_data = prob_res.json()
+            self.assertEqual(prob_data["question_type"], "mcq")
+            self.assertGreaterEqual(len(prob_data["options"]), 4)
+
+            sub_res = await client.post(
+                "/api/recommendations/lang-py-gil/submit-attempt",
+                json={"selected_index": 0, "time_spent_seconds": 35},
+            )
+            self.assertEqual(sub_res.status_code, 200, sub_res.text)
+            sub_data = sub_res.json()
+            self.assertTrue(sub_data["correct"])
+            self.assertEqual(sub_data["question_type"], "mcq")
+            self.assertIsNotNone(sub_data["mcq_feedback"]["explanation"])
+            self.assertEqual(sub_data["updated_skills"][0]["topic_id"], "python-lang")
+            self.assertGreater(
+                sub_data["updated_skills"][0]["new_mastery"],
+                sub_data["updated_skills"][0]["prior_mastery"],
+            )
