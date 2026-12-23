@@ -693,8 +693,8 @@ async def interview_realtime_ws(
                             raw_bytes,
                             ext,
                             float(dur) if dur else None,
-                            "final",
                             ws_ctx,
+                            "final",
                         )
                         if stt_res.transcript.strip():
                             if len(fallback_text.split()) > len(stt_res.transcript.split()) + 4:

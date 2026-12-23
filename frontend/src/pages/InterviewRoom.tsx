@@ -162,8 +162,12 @@ export function InterviewRoom() {
   const isPausedRef = useRef<boolean>(false);
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const ttsUrlRef = useRef<string | null>(null);
+  const speakSeqRef = useRef<number>(0);
+  const pendingSpeechRef = useRef<{ text: string; autoListenAfter: boolean } | null>(null);
+  const [audioBlocked, setAudioBlocked] = useState(false);
 
   function stopTTSPlayback() {
+    speakSeqRef.current += 1;
     if (ttsAudioRef.current) {
       try {
         ttsAudioRef.current.onended = null;
@@ -332,6 +336,7 @@ export function InterviewRoom() {
         }
       }
       wsRef.current = null;
+      lastSpokenIdRef.current = null;
       stopTTSPlayback();
       teardownCapture(true);
     };
@@ -799,6 +804,29 @@ export function InterviewRoom() {
     }
   }
 
+  async function resumeBlockedAudio() {
+    const pending = pendingSpeechRef.current;
+    setAudioBlocked(false);
+    if (pending?.text) {
+      await speakText(pending.text, pending.autoListenAfter);
+    } else {
+      handleRepeatQuestion();
+    }
+  }
+
+  useEffect(() => {
+    if (!audioBlocked) return;
+    const onUnlock = () => {
+      void resumeBlockedAudio();
+    };
+    window.addEventListener('pointerdown', onUnlock, { once: true });
+    window.addEventListener('keydown', onUnlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', onUnlock);
+      window.removeEventListener('keydown', onUnlock);
+    };
+  }, [audioBlocked]);
+
   async function speakText(text: string, autoListenAfter = true) {
     if (!text.trim()) {
       if (autoListenAfter && autoMicRef.current && sessionRef.current?.current_state !== 'CODING_Q') {
@@ -810,10 +838,12 @@ export function InterviewRoom() {
     // Always stop mic and any prior TTS audio while interviewer speaks to prevent acoustic feedback
     teardownCapture(false);
     stopTTSPlayback();
+    const mySeq = ++speakSeqRef.current;
+    pendingSpeechRef.current = { text, autoListenAfter };
 
     let ended = false;
     const triggerListen = () => {
-      if (ended) return;
+      if (ended || mySeq !== speakSeqRef.current) return;
       ended = true;
       stopTTSPlayback();
       if (
@@ -839,26 +869,44 @@ export function InterviewRoom() {
           { text },
           { responseType: 'blob' },
         );
+        if (mySeq !== speakSeqRef.current || unmountedRef.current || isPausedRef.current || !voiceEnabledRef.current) {
+          return;
+        }
         if (ttsResp.status === 200 && ttsResp.data && ttsResp.data.size > 400) {
-          if (unmountedRef.current || isPausedRef.current || !voiceEnabledRef.current) {
-            setIsSpeaking(false);
-            return;
-          }
-          const blobUrl = URL.createObjectURL(ttsResp.data);
+          const mp3Blob = new Blob([ttsResp.data], { type: 'audio/mpeg' });
+          const blobUrl = URL.createObjectURL(mp3Blob);
           ttsUrlRef.current = blobUrl;
           const audio = new Audio(blobUrl);
+          audio.preload = 'auto';
+          audio.volume = 1.0;
           ttsAudioRef.current = audio;
-          audio.onended = triggerListen;
-          audio.onerror = triggerListen;
+          audio.onended = () => {
+            pendingSpeechRef.current = null;
+            setAudioBlocked(false);
+            triggerListen();
+          };
+          audio.onerror = () => {
+            triggerListen();
+          };
           try {
             await audio.play();
+            setAudioBlocked(false);
+            pendingSpeechRef.current = null;
             return;
-          } catch {
-            // Autoplay blocked or unsupported audio playback — fall back cleanly below
+          } catch (playErr: any) {
+            const isAutoplayBlock =
+              playErr?.name === 'NotAllowedError' ||
+              /notallowed|interact|user gesture|autoplay/i.test(String(playErr?.message || ''));
             stopTTSPlayback();
+            if (isAutoplayBlock) {
+              setAudioBlocked(true);
+              setVoiceStatusNote('Browser paused auto-audio — click anywhere or press "Play AI Voice" to hear the interviewer.');
+              return;
+            }
           }
         }
       } catch {
+        if (mySeq !== speakSeqRef.current) return;
         stopTTSPlayback();
       }
     }
@@ -877,21 +925,44 @@ export function InterviewRoom() {
         voices.find((v) => /natural|neural|google us english|aria|andrew|guy|jenny/i.test(v.name) && v.lang.startsWith('en')) ||
         voices.find((v) => v.lang.startsWith('en-'));
       if (preferredVoice) utterance.voice = preferredVoice;
+      utterance.lang = 'en-US';
       utterance.rate = 1.02;
       utterance.pitch = 1.0;
 
-      utterance.onstart = () => setIsSpeaking(true);
+      utterance.onstart = () => {
+        if (mySeq === speakSeqRef.current) {
+          setIsSpeaking(true);
+          setAudioBlocked(false);
+          pendingSpeechRef.current = null;
+        }
+      };
       utterance.onend = triggerListen;
-      utterance.onerror = triggerListen;
-      window.speechSynthesis.speak(utterance);
+      utterance.onerror = (ev: any) => {
+        if (ev?.error === 'not-allowed') {
+          setIsSpeaking(false);
+          setAudioBlocked(true);
+          setVoiceStatusNote('Browser blocked auto-audio — click "Play AI Voice" to hear the interviewer.');
+          return;
+        }
+        triggerListen();
+      };
 
-      // Chrome safety guard: if browser blocks autoplay speech on first load before user click,
-      // detect within 900ms if synthesis didn't start speaking and open mic directly
+      // Small 60ms delay prevents Chrome's known silent-drop bug right after speechSynthesis.cancel()
       setTimeout(() => {
-        if (!ended && !window.speechSynthesis.speaking && !ttsAudioRef.current) {
+        if (ended || mySeq !== speakSeqRef.current || unmountedRef.current || isPausedRef.current) return;
+        try {
+          window.speechSynthesis.resume?.();
+          window.speechSynthesis.speak(utterance);
+        } catch {
           triggerListen();
         }
-      }, 900);
+      }, 60);
+
+      setTimeout(() => {
+        if (!ended && mySeq === speakSeqRef.current && !window.speechSynthesis.speaking && !window.speechSynthesis.pending && !ttsAudioRef.current) {
+          triggerListen();
+        }
+      }, 2200);
     } catch {
       triggerListen();
     }
@@ -1671,6 +1742,20 @@ export function InterviewRoom() {
       {micPermissionError && (
         <div className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl px-3 py-2">
           {micPermissionError}
+        </div>
+      )}
+
+      {audioBlocked && voiceEnabled && !isPaused && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#8B5CF6]/40 bg-[#8B5CF6]/15 px-3.5 py-2.5 text-xs text-zinc-100">
+          <span>Browser paused auto-audio playback on initial load.</span>
+          <button
+            type="button"
+            onClick={() => void resumeBlockedAudio()}
+            className="primary-btn py-1.5 px-3.5 text-xs inline-flex items-center gap-1.5"
+          >
+            <Volume2 className="h-3.5 w-3.5" />
+            <span>Play AI Voice</span>
+          </button>
         </div>
       )}
 
