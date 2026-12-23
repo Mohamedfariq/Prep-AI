@@ -15,7 +15,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
@@ -25,6 +25,7 @@ from app.database.postgres import AsyncSessionLocal, get_db
 from app.integrations.judge0_client import Judge0Client, TestCase
 from app.integrations.stt_client import STTClient
 from app.integrations.voice_service import VoiceService
+from app.models.candidate import CandidateProfile
 from app.models.interview import InterviewMessage, TechnicalInterview
 from app.models.user import User
 from app.routers.dependencies import get_current_user
@@ -163,6 +164,73 @@ async def get_interview_session(
         raise HTTPException(status_code=404, detail=str(e))
 
 
+async def _build_stt_context(
+    db: AsyncSession,
+    user: User | None,
+    interview: TechnicalInterview | None,
+    client_hint: str = "",
+) -> str:
+    parts: list[str] = []
+    if user and user.name:
+        parts.append(f"Candidate name: {user.name}")
+    if user:
+        prof = (await db.execute(select(CandidateProfile).where(CandidateProfile.user_id == user.id))).scalars().first()
+        if prof:
+            edu_names = []
+            for item in (prof.parsed_education or []):
+                if isinstance(item, dict):
+                    val = item.get("institution") or item.get("school") or item.get("college") or item.get("university")
+                    if val:
+                        edu_names.append(str(val))
+            if edu_names:
+                parts.append(f"College: {', '.join(edu_names[:2])}")
+        if user.branch:
+            parts.append(f"Branch: {user.branch}")
+    if interview:
+        if interview.company_name:
+            parts.append(f"Company: {interview.company_name}")
+        if interview.role:
+            parts.append(f"Role: {interview.role}")
+        curr_q = (interview.session_state or {}).get("current_question") or {}
+        q_topics = ", ".join(curr_q.get("topics") or [])
+        if q_topics:
+            parts.append(f"Topics: {q_topics}")
+    if client_hint.strip():
+        parts.append(client_hint.strip()[:140])
+    return ". ".join(parts)
+
+
+@router.post("/{session_id}/tts")
+async def synthesize_interviewer_tts(
+    session_id: str,
+    payload: dict[str, Any] | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Synthesizes human-like neural MP3 voice for interviewer prompts via edge-tts."""
+    interview = await db.get(TechnicalInterview, session_id)
+    if not interview or interview.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Interview session not found")
+
+    text = str((payload or {}).get("text") or "").strip()
+    if not text:
+        last_msg = (
+            await db.execute(
+                select(InterviewMessage)
+                .where(InterviewMessage.interview_id == session_id, InterviewMessage.sender == "interviewer")
+                .order_by(desc(InterviewMessage.turn_index))
+                .limit(1)
+            )
+        ).scalars().first()
+        text = last_msg.content if last_msg else ""
+
+    voice_name = str((payload or {}).get("voice") or "en-US-AndrewMultilingualNeural")
+    audio_bytes = await VoiceService.synthesize_neural_speech(text=text, voice=voice_name)
+    if not audio_bytes:
+        return Response(status_code=204)
+    return Response(content=audio_bytes, media_type="audio/mpeg")
+
+
 @router.post("/{session_id}/transcribe")
 async def transcribe_voice_answer(
     session_id: str,
@@ -175,7 +243,7 @@ async def transcribe_voice_answer(
 ) -> dict[str, Any]:
     """
     Turn-based & live-snapshot STT via faster-whisper / Groq Whisper (`whisper-large-v3` for final,
-    `whisper-large-v3-turbo` for live captions) primed with active session question topics.
+    `whisper-large-v3-turbo` for live captions) primed with candidate name, college, and session topics.
     """
     interview = await db.get(TechnicalInterview, session_id)
     if not interview or interview.user_id != user.id:
@@ -185,12 +253,7 @@ async def transcribe_voice_answer(
     if len(raw_bytes) > 15 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="Audio clip exceeds 15MB limit")
 
-    # Auto-enrich prompt context from active question topics when caller doesn't pass one
-    session_ctx = (context_prompt or "").strip()
-    if not session_ctx:
-        curr_q = (interview.session_state or {}).get("current_question") or {}
-        q_topics = ", ".join(curr_q.get("topics") or [])
-        session_ctx = f"{interview.role or ''} {q_topics} {(curr_q.get('prompt') or '')[:140]}".strip()
+    session_ctx = await _build_stt_context(db, user, interview, client_hint=context_prompt)
 
     suffix = Path(audio.filename or "recording.webm").suffix or ".webm"
     result = await asyncio.to_thread(
@@ -616,11 +679,22 @@ async def interview_realtime_ws(
                     try:
                         raw_bytes = base64.b64decode(b64)
                         ext = ".ogg" if "ogg" in mime else (".m4a" if "mp4" in mime else ".webm")
+                        ws_ctx = ""
+                        try:
+                            async with AsyncSessionLocal() as ctx_db:
+                                ctx_user = await ctx_db.get(User, user_id)
+                                ctx_iv = await ctx_db.get(TechnicalInterview, session_id)
+                                if ctx_user and ctx_iv:
+                                    ws_ctx = await _build_stt_context(ctx_db, ctx_user, ctx_iv)
+                        except Exception:
+                            ws_ctx = ""
                         stt_res = await asyncio.to_thread(
                             VoiceService.transcribe_audio,
                             raw_bytes,
                             ext,
                             float(dur) if dur else None,
+                            "final",
+                            ws_ctx,
                         )
                         if stt_res.transcript.strip():
                             if len(fallback_text.split()) > len(stt_res.transcript.split()) + 4:

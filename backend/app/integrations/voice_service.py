@@ -5,9 +5,13 @@ Text-to-Speech providers to be swapped or upgraded independently from `Interview
 """
 
 from dataclasses import dataclass
+import logging
+import re
 from typing import Any
 
 from app.integrations.stt_client import STTClient
+
+logger = logging.getLogger("uvicorn")
 
 
 @dataclass
@@ -71,8 +75,8 @@ class VoiceService:
     @classmethod
     def prepare_tts_payload(cls, text: str, speed: float = 1.02) -> dict[str, Any]:
         """
-        Prepares clean spoken text for client TTS playback (stripping markdown symbols
-        and keeping natural cadence) so audio never reads markdown syntax aloud.
+        Prepares clean spoken text for neural or client TTS playback (stripping markdown
+        and normalizing complexity notation for natural speech cadence).
         """
         cleaned = (
             (text or "")
@@ -82,10 +86,37 @@ class VoiceService:
             .replace("#", "")
             .strip()
         )
+        cleaned = re.sub(r"\bO\(([^)]+)\)", r"O of \1", cleaned)
+        cleaned = cleaned.replace("->", " to ").replace("=>", " to ")
         return {
-            "provider": "web_speech_api",
+            "provider": "edge_neural_with_web_fallback",
+            "voice": "en-US-AndrewMultilingualNeural",
             "language": "en-US",
             "rate": speed,
             "text": cleaned,
         }
+
+    @classmethod
+    async def synthesize_neural_speech(
+        cls,
+        text: str,
+        voice: str = "en-US-AndrewMultilingualNeural",
+        rate: str = "+4%",
+    ) -> bytes | None:
+        """Synthesizes natural human neural MP3 audio via Microsoft Edge Neural TTS (`edge-tts`)."""
+        cleaned = cls.prepare_tts_payload(text)["text"]
+        if not cleaned:
+            return None
+        try:
+            import edge_tts
+
+            comm = edge_tts.Communicate(cleaned, voice=voice, rate=rate)
+            buf = bytearray()
+            async for chunk in comm.stream():
+                if chunk.get("type") == "audio" and chunk.get("data"):
+                    buf.extend(chunk["data"])
+            return bytes(buf) if len(buf) > 0 else None
+        except Exception as exc:
+            logger.info(f"Neural TTS synthesis fallback to Web Speech: {exc}")
+            return None
 

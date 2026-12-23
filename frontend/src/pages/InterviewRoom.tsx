@@ -160,6 +160,38 @@ export function InterviewRoom() {
   const unmountedRef = useRef<boolean>(false);
   const wsRef = useRef<WebSocket | null>(null);
   const isPausedRef = useRef<boolean>(false);
+  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsUrlRef = useRef<string | null>(null);
+
+  function stopTTSPlayback() {
+    if (ttsAudioRef.current) {
+      try {
+        ttsAudioRef.current.onended = null;
+        ttsAudioRef.current.onerror = null;
+        ttsAudioRef.current.pause();
+        ttsAudioRef.current.src = '';
+      } catch {
+        // ignore
+      }
+      ttsAudioRef.current = null;
+    }
+    if (ttsUrlRef.current) {
+      try {
+        URL.revokeObjectURL(ttsUrlRef.current);
+      } catch {
+        // ignore
+      }
+      ttsUrlRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    setIsSpeaking(false);
+  }
   const answerTextRef = useRef<string>('');
   const forceSubmitOnStopRef = useRef<boolean>(false);
   const loadedCodingIdRef = useRef<string | null>(null);
@@ -300,9 +332,7 @@ export function InterviewRoom() {
         }
       }
       wsRef.current = null;
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopTTSPlayback();
       teardownCapture(true);
     };
   }, [sessionId]);
@@ -633,19 +663,17 @@ export function InterviewRoom() {
       setRecordingSeconds((s) => s + 1);
     }, 1000);
 
-    // Universal real-time streaming: every 900ms, if Web Speech hasn't updated in the last 1.0s
-    // (or is unsupported/idle on this browser), stream live audio to fast Groq Whisper (`turbo`)
-    // so the candidate ALWAYS sees their spoken text live in real time!
+    // Universal real-time streaming: every 900ms after speech begins, stream live audio to
+    // fast Groq Whisper (`turbo`) with candidate name/college/tech context so real-time captions
+    // stay accurate even when browser SpeechRecognition mishears names or technical terms.
     snapshotTimerRef.current = setInterval(async () => {
-      const recFresh = Date.now() - lastSpeechRecMsRef.current < 1000;
       if (
         unmountedRef.current ||
-        recFresh ||
         snapshotInFlightRef.current ||
         !sessionId ||
         audioChunksRef.current.length < 3 ||
         audioChunksRef.current.length <= lastSnapChunkCountRef.current ||
-        (!hasSpokenRef.current && audioChunksRef.current.length < 8)
+        (!hasSpokenRef.current && audioChunksRef.current.length < 6)
       ) {
         return;
       }
@@ -667,13 +695,18 @@ export function InterviewRoom() {
           headers: { 'Content-Type': 'multipart/form-data' },
         });
         const partialText = (snapRes.data?.transcript || '').trim();
-        const stillRecStale = Date.now() - lastSpeechRecMsRef.current >= 900;
-        if (partialText && stillRecStale && mediaRecorderRef.current?.state === 'recording') {
+        if (partialText && mediaRecorderRef.current?.state === 'recording') {
           hasSpokenRef.current = true;
           setSpeechDetected(true);
-          liveSpeechRef.current = partialText;
-          setLiveSpeechText(partialText);
-          setAnswerText(partialText);
+          // Whisper contextual transcription corrects names/colleges/technical terms over browser Web Speech;
+          // only keep newer Web Speech suffix if user spoke significantly more words after snapshot capture.
+          const currentWords = liveSpeechRef.current.trim().split(/\s+/).filter(Boolean).length;
+          const whisperWords = partialText.split(/\s+/).filter(Boolean).length;
+          if (whisperWords >= Math.max(1, currentWords - 3) || Date.now() - lastSpeechRecMsRef.current >= 900) {
+            liveSpeechRef.current = partialText;
+            setLiveSpeechText(partialText);
+            setAnswerText(partialText);
+          }
         }
       } catch {
         // ignore live snapshot errors
@@ -696,7 +729,7 @@ export function InterviewRoom() {
       source.connect(analyser);
 
       const data = new Uint8Array(analyser.fftSize);
-      const SPEECH_THRESHOLD = 0.011;
+      const SPEECH_THRESHOLD = 0.008;
       const SILENCE_HANG_MS = 2200; // Responsive 2.2s end-of-utterance detection
       const MAX_RECORD_MS = 65000;
 
@@ -766,42 +799,86 @@ export function InterviewRoom() {
     }
   }
 
-  function speakText(text: string, autoListenAfter = true) {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) {
+  async function speakText(text: string, autoListenAfter = true) {
+    if (!text.trim()) {
       if (autoListenAfter && autoMicRef.current && sessionRef.current?.current_state !== 'CODING_Q') {
         startAutoCapture(true);
       }
       return;
     }
 
-    try {
-      // Always stop mic while interviewer speaks to prevent acoustic feedback
-      teardownCapture(false);
-      window.speechSynthesis.cancel();
+    // Always stop mic and any prior TTS audio while interviewer speaks to prevent acoustic feedback
+    teardownCapture(false);
+    stopTTSPlayback();
 
+    let ended = false;
+    const triggerListen = () => {
+      if (ended) return;
+      ended = true;
+      stopTTSPlayback();
+      if (
+        !unmountedRef.current &&
+        !isPausedRef.current &&
+        autoListenAfter &&
+        autoMicRef.current &&
+        sessionRef.current?.status !== 'completed' &&
+        sessionRef.current?.current_state !== 'CODING_Q'
+      ) {
+        setTimeout(() => {
+          if (!unmountedRef.current && !isPausedRef.current) startAutoCapture(true);
+        }, 80);
+      }
+    };
+
+    // 1. Primary: Human-like neural TTS synthesized by backend Edge-TTS (no API quota needed)
+    if (sessionId && voiceEnabledRef.current) {
+      try {
+        setIsSpeaking(true);
+        const ttsResp = await api.post(
+          `/api/interview/${sessionId}/tts`,
+          { text },
+          { responseType: 'blob' },
+        );
+        if (ttsResp.status === 200 && ttsResp.data && ttsResp.data.size > 400) {
+          if (unmountedRef.current || isPausedRef.current || !voiceEnabledRef.current) {
+            setIsSpeaking(false);
+            return;
+          }
+          const blobUrl = URL.createObjectURL(ttsResp.data);
+          ttsUrlRef.current = blobUrl;
+          const audio = new Audio(blobUrl);
+          ttsAudioRef.current = audio;
+          audio.onended = triggerListen;
+          audio.onerror = triggerListen;
+          try {
+            await audio.play();
+            return;
+          } catch {
+            // Autoplay blocked or unsupported audio playback — fall back cleanly below
+            stopTTSPlayback();
+          }
+        }
+      } catch {
+        stopTTSPlayback();
+      }
+    }
+
+    // 2. Fallback: Best available browser Web Speech Synthesis voice (preferring Natural / Online voices)
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !voiceEnabledRef.current) {
+      triggerListen();
+      return;
+    }
+
+    try {
       const cleaned = text.replace(/\*\*/g, '').replace(/`/g, '').replace(/#+\s*/g, '');
       const utterance = new SpeechSynthesisUtterance(cleaned);
-      utterance.rate = 1.03;
+      const voices = window.speechSynthesis.getVoices?.() || [];
+      const preferredVoice =
+        voices.find((v) => /natural|neural|google us english|aria|andrew|guy|jenny/i.test(v.name) && v.lang.startsWith('en')) ||
+        voices.find((v) => v.lang.startsWith('en-'));
+      if (preferredVoice) utterance.voice = preferredVoice;
+      utterance.rate = 1.02;
       utterance.pitch = 1.0;
-
-      let ended = false;
-      const triggerListen = () => {
-        if (ended) return;
-        ended = true;
-        setIsSpeaking(false);
-        if (
-          !unmountedRef.current &&
-          !isPausedRef.current &&
-          autoListenAfter &&
-          autoMicRef.current &&
-          sessionRef.current?.status !== 'completed' &&
-          sessionRef.current?.current_state !== 'CODING_Q'
-        ) {
-          setTimeout(() => {
-            if (!unmountedRef.current && !isPausedRef.current) startAutoCapture(true);
-          }, 80);
-        }
-      };
 
       utterance.onstart = () => setIsSpeaking(true);
       utterance.onend = triggerListen;
@@ -809,17 +886,14 @@ export function InterviewRoom() {
       window.speechSynthesis.speak(utterance);
 
       // Chrome safety guard: if browser blocks autoplay speech on first load before user click,
-      // detect within 700ms if synthesis didn't start speaking and open mic directly
+      // detect within 900ms if synthesis didn't start speaking and open mic directly
       setTimeout(() => {
-        if (!ended && !window.speechSynthesis.speaking) {
+        if (!ended && !window.speechSynthesis.speaking && !ttsAudioRef.current) {
           triggerListen();
         }
       }, 900);
     } catch {
-      setIsSpeaking(false);
-      if (autoListenAfter && autoMicRef.current && !isPausedRef.current && sessionRef.current?.current_state !== 'CODING_Q') {
-        startAutoCapture(true);
-      }
+      triggerListen();
     }
   }
 
@@ -972,10 +1046,7 @@ export function InterviewRoom() {
   }
 
   function handleInterruptAI() {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    setIsSpeaking(false);
+    stopTTSPlayback();
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       try {
         wsRef.current.send(JSON.stringify({ type: 'interrupt' }));
@@ -996,10 +1067,7 @@ export function InterviewRoom() {
     setIsPaused(nextPaused);
     if (nextPaused) {
       teardownCapture(false);
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-      setIsSpeaking(false);
+      stopTTSPlayback();
       setVoiceStatusNote('Interview paused. Click Resume when ready.');
     } else {
       setVoiceStatusNote('Interview resumed.');
@@ -1104,10 +1172,7 @@ export function InterviewRoom() {
   async function handleFinishEarly() {
     if (!sessionId || finishing) return;
     teardownCapture(true);
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
-    }
+    stopTTSPlayback();
     setFinishing(true);
     try {
       const res = await api.post(`/api/interview/${sessionId}/finish`);
@@ -1265,9 +1330,8 @@ export function InterviewRoom() {
           onClick={() => {
             const next = !voiceEnabled;
             setVoiceEnabled(next);
-            if (!next && 'speechSynthesis' in window) {
-              window.speechSynthesis.cancel();
-              setIsSpeaking(false);
+            if (!next) {
+              stopTTSPlayback();
             }
           }}
           className={`h-8 w-8 rounded-xl border flex items-center justify-center transition ${

@@ -32,7 +32,8 @@ FILLER_PATTERNS = [
 
 
 DEFAULT_TECHNICAL_STT_PROMPT = (
-    "Technical software engineering interview in English. Terms: "
+    "Technical software engineering interview in English. Proper nouns, colleges, and CS terms: "
+    "IIT, NIT, IIIT, VIT, SRM, BITS, Anna University, B.Tech, B.E., M.Tech, CSE, IT, CGPA, final-year project, "
     "DSA, Big-O, O(1), O(N), O(log N), O(N log N), array, linked list, stack, queue, monotonic stack, "
     "hash map, binary tree, BST, trie, heap, graph, BFS, DFS, Dijkstra, dynamic programming, memoization, tabulation, "
     "DBMS, SQL, ACID, MVCC, B-Tree, B+Tree, 1NF, 2NF, 3NF, BCNF, normalization, indexing, join, "
@@ -102,9 +103,9 @@ class STTClient:
 
     @classmethod
     def _build_prompt(cls, context_prompt: str | None = None) -> str:
-        extra = re.sub(r"\s+", " ", (context_prompt or "")).strip()[:280]
+        extra = re.sub(r"\s+", " ", (context_prompt or "")).strip()[:450]
         if extra:
-            return f"{DEFAULT_TECHNICAL_STT_PROMPT} Context: {extra}"
+            return f"{extra} | {DEFAULT_TECHNICAL_STT_PROMPT}"
         return DEFAULT_TECHNICAL_STT_PROMPT
 
     @classmethod
@@ -257,7 +258,7 @@ class STTClient:
 
                 raw_segments, info = model.transcribe(
                     tmp_path,
-                    beam_size=1 if mode == "live" else 3,
+                    beam_size=1 if mode == "live" else 5,
                     vad_filter=True,
                     language="en",
                     initial_prompt=prompt_text,
