@@ -20,6 +20,7 @@ from app.models.oa import OAAttempt, OAQuestionResult
 from app.models.question import Question
 from app.models.skill_intelligence import CandidateAttempt, Recommendation
 from app.services.collection.company_mapper import CompanyMapper
+from app.services.hybrid.evidence import canonical_topic_id, has_user_skill_evidence
 from app.services.interview_engine.service import InterviewEngine
 from app.services.oa_engine.coding_bank import CodingBank
 from app.services.personalization.config_loader import (
@@ -273,6 +274,7 @@ async def generate_recommendations_bundle(
     ablation_mode: str | None = None,
     persist: bool = True,
     policy_override: str | None = None,
+    require_evidence: bool = False,
 ) -> dict[str, Any]:
     """
     Core Module 9 Recommender Engine using PostgreSQL candidate filtering,
@@ -284,8 +286,30 @@ async def generate_recommendations_bundle(
     """
     from app.config.settings import get_settings
 
+    if require_evidence and not await has_user_skill_evidence(db, user_id):
+        if persist:
+            await db.execute(delete(Recommendation).where(Recommendation.user_id == user_id, Recommendation.status == "new"))
+            await db.commit()
+        return {
+            "requires_diagnostic": True,
+            "questions": [],
+            "ablation": {"mode": get_settings().resolved_recommender_policy, "mmr_enabled": True},
+            "summary": {
+                "count": 0,
+                "requires_diagnostic": True,
+                "target_company": company_id or "General",
+                "total_estimated_minutes": 0,
+                "daily_budget_minutes": daily_minutes or 300,
+                "budget_utilization_percent": 0.0,
+                "is_cold_start": True,
+                "weak_topics": [],
+                "forgotten_topics": [],
+                "company_topic_weights": {},
+            },
+        }
+
     eff_policy = (policy_override or get_settings().resolved_recommender_policy).strip().lower()
-    if eff_policy in ("cold_start", "hybrid") and ablation_mode in (None, "", "full"):
+    if eff_policy in ("cold_start", "hybrid") and not ablation_mode:
         try:
             from app.services.hybrid.recommender import LearningGainRecommender
 
@@ -299,6 +323,7 @@ async def generate_recommendations_bundle(
                 daily_minutes=daily_minutes,
                 limit=limit,
                 persist=persist,
+                require_evidence=require_evidence,
             )
         except Exception as exc:
             logger.warning(f"LearningGainRecommender fallback to baseline due to error: {exc}")
@@ -404,12 +429,18 @@ async def generate_recommendations_bundle(
         elapsed_d = float(sk.get("elapsed_days_since_update") or 0.0)
         tid = str(sk["topic_id"]).lower()
         tname = str(sk["topic"]).lower()
+        canon_tid = canonical_topic_id(sk["topic_id"])
         effective_by_topic[tname] = adj
         effective_by_topic[tid] = adj
+        effective_by_topic[canon_tid] = adj
+        effective_by_topic[canonical_topic_id(sk["topic"])] = adj
         raw_by_topic[tid] = raw_m
+        raw_by_topic[canon_tid] = raw_m
         elapsed_by_topic[tid] = elapsed_d
+        elapsed_by_topic[canon_tid] = elapsed_d
         tax_by_topic[tname] = sk["topic_id"]
         tax_by_topic[tid] = sk["topic_id"]
+        tax_by_topic[canon_tid] = sk["topic_id"]
 
         if adj < weak_cut and (not is_cold_start or int(sk.get("attempts") or 0) > 0):
             weak_topics_summary.append({

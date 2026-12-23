@@ -72,7 +72,11 @@ class SkillIntelligenceService:
                 explicit_decay=getattr(sp, "decay_constant", None),
             )
             base_bkt = float(sp.mastery_probability if sp.mastery_probability is not None else (getattr(sp, "bkt_mastery", None) or 0.25))
-            base_val = float(sp.proficiency) if (use_prof_t and getattr(sp, "proficiency", None) is not None) else base_bkt
+            raw_bkt_col = getattr(sp, "bkt_mastery", None)
+            prof_col = getattr(sp, "proficiency", None)
+            # Only use blended `proficiency` when hybrid is enabled AND `mastery_probability` has not been modified independently of `bkt_mastery`
+            bkt_in_sync = raw_bkt_col is not None and abs(float(raw_bkt_col) - base_bkt) < 1e-4
+            base_val = float(prof_col) if (use_prof_t and prof_col is not None and bkt_in_sync) else base_bkt
             eff_m, elapsed_days = compute_decayed_mastery(
                 raw_mastery=base_val,
                 updated_at=sp.updated_at,

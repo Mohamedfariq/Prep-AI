@@ -61,6 +61,33 @@ def _normalize_topic(topic: str | None) -> str:
     raw = str(topic or "general").strip().lower()
     if raw.startswith("top-"):
         raw = raw[4:]
+    cleaned = raw.replace("_", " ").replace("-", " ").strip()
+    alias_map = {
+        "array": "arrays",
+        "string": "strings",
+        "linked list": "linked-lists",
+        "stack": "stacks-queues",
+        "queue": "stacks-queues",
+        "stacks": "stacks-queues",
+        "queues": "stacks-queues",
+        "tree": "trees",
+        "binary tree": "trees",
+        "binary search tree": "binary-search-trees",
+        "bst": "binary-search-trees",
+        "graph": "graphs",
+        "dp": "dynamic-programming",
+        "heap": "heaps",
+        "priority queue": "heaps",
+        "hash table": "hashing",
+        "hash map": "hashing",
+        "operating system": "operating-systems",
+        "dbms": "dbms-core",
+        "database": "dbms-core",
+        "sql": "sql-queries",
+        "oop": "oop-design",
+    }
+    if cleaned in alias_map:
+        return alias_map[cleaned]
     return raw.replace("_", "-").replace(" ", "-")
 
 

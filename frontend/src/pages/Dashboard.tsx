@@ -326,8 +326,17 @@ export function Dashboard() {
               </div>
             ))}
             {recommendations.length === 0 && (
-              <div className="rounded-2xl border border-white/[0.06] bg-white/[0.03] p-4 text-xs text-zinc-400">
-                No recommendations generated yet. Visit Recommendations to configure your daily budget.
+              <div className="rounded-2xl border border-white/[0.06] bg-white/[0.03] p-4 text-xs text-zinc-400 space-y-2.5">
+                <p>
+                  {recSummary?.requires_diagnostic
+                    ? 'Complete the Diagnostic Assessment (or an OA/Interview) to unlock skill-tailored problem recommendations.'
+                    : 'No recommendations generated yet. Visit Recommendations to configure your daily budget.'}
+                </p>
+                {recSummary?.requires_diagnostic && (
+                  <Link to="/skill-profile?diagnostic=1" className="inline-flex items-center gap-1.5 text-xs font-medium text-[#C4B5FD] hover:text-white">
+                    Take Diagnostic Assessment →
+                  </Link>
+                )}
               </div>
             )}
           </div>
@@ -478,8 +487,8 @@ function FocusCard({ skill, index }: { skill: SkillRow; index: number }) {
         <span className="font-mono text-zinc-300 tabular-nums">{value}%</span>
       </div>
       <div className="mt-1 flex justify-between text-xs text-zinc-500">
-        <span>{value < 50 ? 'Needs improvement' : 'Developing'}</span>
-        <span>{Math.max(3, 12 - index * 3)} questions recommended</span>
+        <span>{value < 50 ? 'Needs improvement' : value < 70 ? 'Developing' : 'Strong'}</span>
+        <span>{skill.attempts ? `${skill.attempts} attempts` : 'Untested'}</span>
       </div>
       <div className="mt-2.5 h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
         <div className="h-full rounded-full bg-[#8B5CF6]" style={{ width: `${value}%` }} />

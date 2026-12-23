@@ -39,6 +39,7 @@ from app.models.oa import OAAttempt, OAQuestionResult
 from app.models.question import Question
 from app.models.skill_intelligence import CandidateAttempt, CandidateRating, Recommendation
 from app.services.collection.company_mapper import CompanyMapper
+from app.services.hybrid.evidence import canonical_topic_id, has_user_skill_evidence
 from app.services.personalization.config_loader import load_personalization_config
 from app.services.skill_model.elo import DEFAULT_CANDIDATE_RATING, recommend_target_difficulty
 from app.services.skill_model.profile_service import SkillIntelligenceService
@@ -267,6 +268,7 @@ class LearningGainRecommender:
         limit: int | None = None,
         persist: bool = True,
         seed: int | None = None,
+        require_evidence: bool = True,
     ) -> dict[str, Any]:
         from app.recommendation.service import (
             greedy_knapsack_select,
@@ -303,6 +305,31 @@ class LearningGainRecommender:
             int(limits_cfg.get("max_recommendation_count", 30)),
             max(10, int(limit or limits_cfg.get("default_recommendation_count", 12))),
         )
+
+        if require_evidence and not await has_user_skill_evidence(db, user_id):
+            if persist:
+                await db.execute(
+                    delete(Recommendation).where(Recommendation.user_id == user_id, Recommendation.status == "new")
+                )
+                await db.commit()
+            return {
+                "requires_diagnostic": True,
+                "questions": [],
+                "ablation": {"mode": policy_mode, "policy": policy_mode, "mmr_enabled": True},
+                "summary": {
+                    "count": 0,
+                    "requires_diagnostic": True,
+                    "policy": policy_mode,
+                    "target_company": target_company_name or target_company_slug or "General",
+                    "total_estimated_minutes": 0,
+                    "daily_budget_minutes": effective_daily_budget,
+                    "budget_utilization_percent": 0.0,
+                    "is_cold_start": True,
+                    "weak_topics": [],
+                    "forgotten_topics": [],
+                    "company_topic_weights": {},
+                },
+            }
 
         # Load models if requested policy == hybrid
         p_solve_model = None
@@ -401,10 +428,22 @@ class LearningGainRecommender:
             if int(ec.cluster_index) in top_cluster_ids and isinstance(ec.sample_question_ids, list):
                 cluster_sample_ids.update(str(qid) for qid in ec.sample_question_ids)
 
-        # Fetch candidate Question pool from Postgres
-        raw_questions = (
-            await db.execute(select(Question).order_by(desc(Question.frequency_percent)).limit(500))
+        # Fetch diverse candidate Question pool from Postgres: top frequency + target difficulty tier
+        top_freq_rows = (
+            await db.execute(select(Question).order_by(desc(Question.frequency_percent)).limit(350))
         ).scalars().all()
+        target_diff_rows = (
+            await db.execute(
+                select(Question)
+                .where(Question.difficulty.ilike(target_diff))
+                .order_by(desc(Question.frequency_percent))
+                .limit(250)
+            )
+        ).scalars().all()
+        raw_by_qid: dict[str, Question] = {}
+        for q in (*target_diff_rows, *top_freq_rows):
+            raw_by_qid.setdefault(q.id, q)
+        raw_questions = list(raw_by_qid.values())
 
         emb_map: dict[str, Sequence[float]] = {}
         for q in raw_questions:
@@ -486,26 +525,28 @@ class LearningGainRecommender:
                 },
             }
 
-        # Topic lookup for cold-start vs hybrid alpha blend
+        # Topic lookup using canonical taxonomy alignment (`Array` -> `arrays`, `Hash Table` -> `hashing`, ...)
         skills_by_norm: dict[str, dict[str, Any]] = {}
         for sk in skill_items:
+            skills_by_norm[canonical_topic_id(sk.get("topic_id"))] = sk
+            skills_by_norm[canonical_topic_id(sk.get("topic"))] = sk
             skills_by_norm[_normalize_topic(sk.get("topic_id"))] = sk
             skills_by_norm[_normalize_topic(sk.get("topic"))] = sk
 
         topic_counts: dict[str, int] = defaultdict(int)
         for ev in events_dicts:
-            topic_counts[_normalize_topic(ev.get("topic_id"))] += 1
+            topic_counts[canonical_topic_id(ev.get("topic_id"))] += 1
 
         feat_dicts: list[dict[str, float]] = []
         item_dicts: list[dict[str, Any]] = []
         for q in pool:
             prim_t = q.topics[0] if q.topics else "General"
-            nt = _normalize_topic(prim_t)
-            sk = skills_by_norm.get(nt)
+            nt = canonical_topic_id(prim_t)
+            sk = skills_by_norm.get(nt) or skills_by_norm.get(_normalize_topic(prim_t))
             bkt_m = float(sk["raw_mastery_probability"]) if sk else 0.35
             tw = 0.5
             for wk, wv in topic_weights.items():
-                if _normalize_topic(wk) == nt:
+                if canonical_topic_id(wk) == nt or _normalize_topic(wk) == _normalize_topic(prim_t):
                     tw = float(wv)
                     break
             it_meta = {
@@ -585,6 +626,8 @@ class LearningGainRecommender:
                 "company_relevance": round(meta["w_company"], 4),
                 "score": round(score, 6),
                 "score_breakdown": {
+                    "company_relevance": round(meta["w_company"], 4),
+                    "skill_gap": round(max(0.0, 1.0 - meta["bkt"]), 4),
                     "w_company": round(meta["w_company"], 4),
                     "p_solve": round(p_solve, 4),
                     "gain_pred": round(gain_pred, 4),
@@ -616,14 +659,16 @@ class LearningGainRecommender:
             reranked, daily_budget_minutes=effective_daily_budget, max_items=max_items
         )
         in_budget_ids = {c["question_id"] for c in exploit_selected}
-        min_desired = min(max_items, len(reranked))
-        if len(exploit_selected) < min_desired:
-            for cand in reranked:
-                if cand["question_id"] not in in_budget_ids:
-                    exploit_selected.append(cand)
-                    in_budget_ids.add(cand["question_id"])
-                if len(exploit_selected) >= min_desired:
-                    break
+        # Only pad past knapsack budget when caller did not request a small tight budget (< 180 min)
+        if daily_minutes is None or int(daily_minutes) >= 180:
+            min_desired = min(max_items, len(reranked))
+            if len(exploit_selected) < min_desired:
+                for cand in reranked:
+                    if cand["question_id"] not in in_budget_ids:
+                        exploit_selected.append(cand)
+                        in_budget_ids.add(cand["question_id"])
+                    if len(exploit_selected) >= min_desired:
+                        break
 
         # ~10% exploration slots via Thompson sampling over topic Beta(1 + solves, 1 + fails)
         n_explore = max(1, int(round(len(exploit_selected) * explore_frac))) if len(exploit_selected) >= 3 and len(candidates) > len(exploit_selected) else 0

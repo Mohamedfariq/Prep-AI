@@ -31,6 +31,7 @@ from app.services.skill_model.analytics import SkillAnalyticsService
 from app.services.skill_model.elo import EloCalibrationService
 from app.services.taxonomy_service import sync_user_taxonomy_skills
 from app.services.hybrid.event_logger import record_attempt_event, sync_skill_bkt_fields
+from app.services.hybrid.evidence import has_user_skill_evidence
 
 router = APIRouter(prefix="/api/plans", tags=["Module 10 - Preparation Plans"])
 personalize_router = APIRouter(prefix="/api/personalize", tags=["Module 18 - Unified Personalization"])
@@ -115,6 +116,19 @@ async def generate_preparation_plan(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Generates a new immutable preparation plan version for the candidate and target company."""
+    if not await has_user_skill_evidence(db, user.id):
+        return {
+            "requires_diagnostic": True,
+            "id": None,
+            "company_id": (payload.company_id if payload else None) or "amazon",
+            "company_name": (payload.company_id if payload else None) or "Target Company",
+            "version": 0,
+            "readiness_score": 0.0,
+            "topic_allocations": [],
+            "weekly_roadmap": [],
+            "completed_tasks": [],
+            "message": "Complete the Diagnostic Assessment or an OA/Interview first so your preparation plan is personalized to your real skills.",
+        }
     req = payload or PlanGenerateRequest()
     return await PreparationPlanService.generate_plan_version(
         db=db,
@@ -147,8 +161,8 @@ async def get_current_preparation_plan(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Returns candidate's active preparation plan for `company_id` (creates v1 if missing when auto_create=true)."""
-    c_slug, _, _ = await PreparationPlanService.resolve_company_weights(db, company_id, user.id)
+    """Returns candidate's active preparation plan for `company_id` (creates v1 if missing when auto_create=true and skill evidence exists)."""
+    c_slug, c_name, _ = await PreparationPlanService.resolve_company_weights(db, company_id, user.id)
     plan = (
         await db.execute(
             select(PreparationPlan)
@@ -162,6 +176,19 @@ async def get_current_preparation_plan(
         )
     ).scalars().first()
     if not plan:
+        if not await has_user_skill_evidence(db, user.id):
+            return {
+                "requires_diagnostic": True,
+                "id": None,
+                "company_id": c_slug,
+                "company_name": c_name,
+                "version": 0,
+                "readiness_score": 0.0,
+                "topic_allocations": [],
+                "weekly_roadmap": [],
+                "completed_tasks": [],
+                "message": "Complete the Diagnostic Assessment or an OA/Interview first so your preparation plan adapts to your verified skills.",
+            }
         if not auto_create:
             raise HTTPException(status_code=404, detail="No active preparation plan for this company")
         return await PreparationPlanService.generate_plan_version(

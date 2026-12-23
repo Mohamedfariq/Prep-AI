@@ -15,29 +15,94 @@ import {
   Sparkles,
   Target,
 } from 'lucide-react';
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { LoadingState, EmptyState } from '../components/State';
 import { api } from '../services/api';
+import type { Company } from '../types/api';
 
-const FEATURED_COMPANIES = [
-  { id: 'amazon', name: 'Amazon', tier: 'Tier-1', time: 70, coding: 2, apt: 6, cs: 6 },
-  { id: 'google', name: 'Google', tier: 'Tier-1', time: 60, coding: 2, apt: 4, cs: 6 },
-  { id: 'microsoft', name: 'Microsoft', tier: 'Tier-1', time: 60, coding: 2, apt: 5, cs: 5 },
-  { id: 'uber', name: 'Uber', tier: 'Tier-1', time: 60, coding: 2, apt: 4, cs: 6 },
-  { id: 'atlassian', name: 'Atlassian', tier: 'Tier-1', time: 60, coding: 2, apt: 5, cs: 5 },
-  { id: 'goldman-sachs', name: 'Goldman Sachs', tier: 'FinTech', time: 90, coding: 2, apt: 10, cs: 5 },
-  { id: 'walmart', name: 'Walmart Global Tech', tier: 'Tier-1', time: 60, coding: 2, apt: 5, cs: 5 },
-  { id: 'flipkart', name: 'Flipkart', tier: 'Tier-1', time: 60, coding: 2, apt: 5, cs: 5 },
-];
+interface OABlueprintCard {
+  id: string;
+  name: string;
+  tier: string;
+  time: number;
+  coding: number;
+  apt: number;
+  cs: number;
+}
+
+function deriveCompanyOABlueprint(comp: Company): OABlueprintCard {
+  const id = (comp.company_id || '').toLowerCase();
+  const stagesStr = (comp.hiring_stages || []).map((s) => `${s.round_name} ${s.what_is_asked || ''}`).join(' ').toLowerCase();
+  let coding = 2;
+  let apt = 5;
+  let cs = 5;
+  let time = 60;
+  if (id.includes('amazon')) {
+    apt = 6; cs = 6; time = 70;
+  } else if (id.includes('google') || id.includes('uber')) {
+    apt = 4; cs = 6; time = 60;
+  } else if (id.includes('goldman')) {
+    apt = 8; cs = 5; time = 75;
+  } else if (stagesStr.includes('aptitude')) {
+    apt = 6;
+  }
+  return {
+    id: comp.company_id,
+    name: comp.name,
+    tier: comp.tier || 'Tech',
+    time,
+    coding,
+    apt,
+    cs,
+  };
+}
 
 export function PersonalizedOA() {
-  const [selectedCompany, setSelectedCompany] = useState<string>('amazon');
+  const [blueprints, setBlueprints] = useState<OABlueprintCard[]>([]);
+  const [selectedCompany, setSelectedCompany] = useState<string>('');
+  const [fetchingCompanies, setFetchingCompanies] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
 
-  const currentComp =
-    FEATURED_COMPANIES.find((c) => c.id === selectedCompany) || FEATURED_COMPANIES[0];
+  useEffect(() => {
+    setFetchingCompanies(true);
+    api
+      .get('/api/companies', { params: { limit: 12 } })
+      .then((res) => {
+        const list: Company[] = res.data?.companies || [];
+        const derived = list.slice(0, 8).map(deriveCompanyOABlueprint);
+        setBlueprints(derived);
+        if (derived.length > 0) {
+          setSelectedCompany(derived[0].id);
+        }
+      })
+      .catch(() => {
+        setError('Unable to load companies from PostgreSQL.');
+      })
+      .finally(() => setFetchingCompanies(false));
+  }, []);
+
+  if (fetchingCompanies) {
+    return <LoadingState label="Loading live company OA blueprints..." />;
+  }
+
+  if (blueprints.length === 0) {
+    return (
+      <EmptyState
+        title="No Company OA Blueprints Available"
+        body={error || 'Run company ingestion or seed company intelligence first to launch a company-specific OA.'}
+        action={
+          <Link to="/companies" className="primary-btn text-xs py-2.5 px-5">
+            Browse Companies
+          </Link>
+        }
+      />
+    );
+  }
+
+  const currentComp = blueprints.find((c) => c.id === selectedCompany) || blueprints[0];
 
   async function startAssessment() {
     setLoading(true);
@@ -99,12 +164,12 @@ export function PersonalizedOA() {
             </p>
           </div>
           <span className="text-xs font-mono text-[#C4B5FD] px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.08]">
-            {FEATURED_COMPANIES.length} Supported Blueprints
+            {blueprints.length} Live Company Blueprints
           </span>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {FEATURED_COMPANIES.map((company) => {
+          {blueprints.map((company) => {
             const isSelected = selectedCompany === company.id;
             return (
               <button

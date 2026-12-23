@@ -113,6 +113,7 @@ export interface Recommendation {
 
 export interface PersonalizationSummary {
   count: number;
+  requires_diagnostic?: boolean;
   policy?: string;
   model_version?: string | null;
   exploration_count?: number;
@@ -144,6 +145,7 @@ export interface PersonalizationSummary {
 }
 
 export interface PersonalizationBundle {
+  requires_diagnostic?: boolean;
   questions: Recommendation[];
   plan_weights: Record<string, number>;
   mock_blueprint: Record<string, any>;
@@ -212,6 +214,8 @@ export interface RoadmapWeek {
 }
 
 export interface PreparationPlan {
+  requires_diagnostic?: boolean;
+  message?: string;
   id: string;
   company_id: string;
   company_name: string;

@@ -36,6 +36,7 @@ from app.services.skill_model.analytics import SkillAnalyticsService
 from app.services.skill_model.elo import EloCalibrationService
 from app.services.taxonomy_service import sync_user_taxonomy_skills
 from app.services.hybrid.event_logger import record_attempt_event, sync_skill_bkt_fields
+from app.services.hybrid.evidence import has_user_skill_evidence
 
 router = APIRouter(prefix="/api/recommendations", tags=["recommendations"])
 
@@ -218,6 +219,8 @@ async def recommendations(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if not await has_user_skill_evidence(db, user.id):
+        return []
     rows = (
         await db.execute(
             select(Recommendation)
@@ -249,7 +252,7 @@ async def get_personalized_recommendations(
     topic: str | None = None,
     difficulty: str | None = None,
     daily_minutes: int | None = Query(default=None, ge=15, le=360),
-    limit: int = Query(default=10, ge=1, le=30),
+    limit: int = Query(default=12, ge=1, le=30),
     ablation_mode: str | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -264,6 +267,7 @@ async def get_personalized_recommendations(
             limit=limit,
             ablation_mode=ablation_mode,
             persist=not (topic or difficulty),
+            require_evidence=True,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -288,6 +292,7 @@ async def refresh_recommendations(
             limit=req.limit,
             ablation_mode=req.ablation_mode,
             persist=True,
+            require_evidence=True,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

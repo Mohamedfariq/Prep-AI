@@ -16,6 +16,7 @@ from app.recommendation.service import (
     normalize_company_topic_weights,
 )
 from app.services.collection.company_mapper import CompanyMapper
+from app.services.hybrid.evidence import has_user_skill_evidence
 from app.services.oa_engine.selector import OASelector
 from app.services.personalization.config_loader import (
     load_personalization_config,
@@ -102,6 +103,7 @@ async def personalize(
     ablation_mode: str | None = None,
     limit: int | None = None,
     persist: bool = True,
+    require_evidence: bool = False,
 ) -> dict[str, Any]:
     """
     Unified Personalization Service: `personalize(user, company)`
@@ -111,6 +113,33 @@ async def personalize(
     user_id = user.id if isinstance(user, User) else str(user)
     cfg = load_personalization_config()
     ablation_info = resolve_ablation_settings(ablation_mode)
+
+    if require_evidence and not await has_user_skill_evidence(db, user_id):
+        return {
+            "requires_diagnostic": True,
+            "questions": [],
+            "plan_weights": {},
+            "plan_weight_details": [],
+            "mock_blueprint": await OASelector.get_company_blueprint(db, None),
+            "reasons": [
+                "Complete the Diagnostic Assessment (or an OA/Interview) first so recommendations and weights adapt to your verified skills."
+            ],
+            "summary": {
+                "count": 0,
+                "requires_diagnostic": True,
+                "target_company": company or "General",
+                "total_estimated_minutes": 0,
+                "daily_budget_minutes": daily_minutes or 300,
+                "budget_utilization_percent": 0.0,
+                "is_cold_start": True,
+                "weak_topics": [],
+                "forgotten_topics": [],
+                "company_topic_weights": {},
+            },
+            "ablation": ablation_info,
+            "config_version": "personalization.yaml",
+            "planner_defaults": cfg.get("planner") or {},
+        }
 
     prof = (await db.execute(select(CandidateProfile).where(CandidateProfile.user_id == user_id))).scalars().first()
     is_multi_company = str(company or "").strip().lower() in ("all", "__all__", "*")
@@ -147,6 +176,7 @@ async def personalize(
         limit=limit,
         ablation_mode=ablation_mode,
         persist=persist,
+        require_evidence=require_evidence,
     )
 
     # 4. Module 4 Mock OA Blueprint adapted with candidate target difficulty

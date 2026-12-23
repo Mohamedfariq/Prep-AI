@@ -223,6 +223,25 @@ export function PreparationPlan() {
 
   if (loading) return <LoadingState label="Building your company-specific preparation roadmap..." />;
 
+  if (plan?.requires_diagnostic) {
+    return (
+      <div className="space-y-6 w-full min-w-0 pb-16">
+        <EmptyState
+          title="Diagnostic Assessment Required for Personalized Roadmap"
+          body={
+            plan.message ||
+            'Your preparation plan is strictly computed from your verified skill profile. Complete the Diagnostic Assessment (or an OA/Interview) so weekly hours and daily coding tasks match your real skill gaps.'
+          }
+          action={
+            <Link to="/skill-profile?diagnostic=1" className="primary-btn text-xs py-2.5 px-5 inline-flex items-center gap-2">
+              <ClipboardCheck className="h-4 w-4" /> Take Diagnostic Assessment
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
+
   const currentWeek = plan?.weekly_roadmap.find((w) => w.week_number === activeWeek) || plan?.weekly_roadmap[0];
   const rb = plan?.readiness_breakdown;
 

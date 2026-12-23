@@ -280,7 +280,7 @@ class TestPhase2EventLogging(unittest.IsolatedAsyncioTestCase):
 
             # 4. Persisted baseline recommendation logs propensity, policy & ts
             bundle = await generate_recommendations_bundle(
-                db, user_id="u-p2", company_id="amazon", daily_minutes=60, persist=True
+                db, user_id="u-p2", company_id="amazon", daily_minutes=60, persist=True, policy_override="baseline"
             )
             self.assertGreaterEqual(len(bundle["questions"]), 1)
             rec_rows = (await db.execute(select(Recommendation).where(Recommendation.user_id == "u-p2"))).scalars().all()

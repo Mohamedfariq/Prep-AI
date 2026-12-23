@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ProblemSolverModal } from '../components/ProblemSolverModal';
 import { EmptyState, LoadingState } from '../components/State';
 import { api } from '../services/api';
@@ -267,7 +268,17 @@ export function Recommendations() {
       )}
 
       {/* Question Cards Grid */}
-      {items.length > 0 ? (
+      {bundle?.requires_diagnostic || summary?.requires_diagnostic ? (
+        <EmptyState
+          title="Complete the Diagnostic Assessment first"
+          body="We do not show generic or mock recommendations. Take the multi-domain + coding Diagnostic Assessment (or complete an OA / Interview) so every recommendation adapts to your verified skill levels."
+          action={
+            <Link to="/skill-profile?diagnostic=1" className="primary-btn text-xs py-2.5 px-5">
+              Take Diagnostic Assessment
+            </Link>
+          }
+        />
+      ) : items.length > 0 ? (
         <div className="grid gap-5 xl:grid-cols-2">
           {items.map((item) => {
             const diffBadge =
