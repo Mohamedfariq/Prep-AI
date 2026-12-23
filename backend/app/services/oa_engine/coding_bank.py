@@ -633,6 +633,65 @@ from app.services.oa_engine.coding_bank_extra import EXTRA_CURATED_CODING_PROBLE
 CURATED_CODING_PROBLEMS.extend(EXTRA_CURATED_CODING_PROBLEMS)
 
 
+def _enrich_problem(raw: dict[str, Any]) -> CodingProblem:
+    title = str(raw.get("title") or "Problem")
+    merged = {
+        "python": (
+            f"# Solution for: {title}\n"
+            "import sys\n\n"
+            "def solve():\n"
+            "    data = sys.stdin.read().strip().splitlines()\n"
+            "    # Write your solution here\n\n"
+            "if __name__ == '__main__':\n"
+            "    solve()\n"
+        ),
+        "javascript": (
+            f"// Solution for: {title}\n"
+            "const fs = require('fs');\n\n"
+            "function solve() {\n"
+            "  const input = fs.readFileSync(0, 'utf-8').trim().split(/\\n/);\n"
+            "  // Write your solution here\n"
+            "}\n\n"
+            "solve();\n"
+        ),
+        "java": (
+            f"// Solution for: {title}\n"
+            "import java.io.*;\n"
+            "import java.util.*;\n\n"
+            "public class Main {\n"
+            "    public static void main(String[] args) throws Exception {\n"
+            "        BufferedReader br = new BufferedReader(new InputStreamReader(System.in));\n"
+            "        // Write your solution here\n"
+            "    }\n"
+            "}\n"
+        ),
+        "cpp": (
+            f"// Solution for: {title}\n"
+            "#include <bits/stdc++.h>\n"
+            "using namespace std;\n\n"
+            "int main() {\n"
+            "    ios::sync_with_stdio(false);\n"
+            "    cin.tie(nullptr);\n"
+            "    // Write your solution here\n"
+            "    return 0;\n"
+            "}\n"
+        ),
+        "c": (
+            f"// Solution for: {title}\n"
+            "#include <stdio.h>\n"
+            "#include <stdlib.h>\n\n"
+            "int main(void) {\n"
+            "    // Write your solution here\n"
+            "    return 0;\n"
+            "}\n"
+        ),
+        **(raw.get("starter_code") or {}),
+    }
+    data = dict(raw)
+    data["starter_code"] = merged
+    return CodingProblem(**data)
+
+
 class CodingBank:
     """
     Curated coding problem provider for OA simulations.
@@ -640,13 +699,13 @@ class CodingBank:
 
     @classmethod
     def get_all(cls) -> list[CodingProblem]:
-        return [CodingProblem(**p) for p in CURATED_CODING_PROBLEMS]
+        return [_enrich_problem(p) for p in CURATED_CODING_PROBLEMS]
 
     @classmethod
     def get_by_id(cls, problem_id: str) -> CodingProblem | None:
         for p in CURATED_CODING_PROBLEMS:
             if p["id"] == problem_id:
-                return CodingProblem(**p)
+                return _enrich_problem(p)
         return None
 
     @classmethod
@@ -655,7 +714,7 @@ class CodingBank:
         company_slug: str | None = None,
         count: int = 2,
     ) -> list[CodingProblem]:
-        all_problems = [CodingProblem(**p) for p in CURATED_CODING_PROBLEMS]
+        all_problems = [_enrich_problem(p) for p in CURATED_CODING_PROBLEMS]
         if company_slug:
             matched = [p for p in all_problems if company_slug in p.companies]
             if len(matched) >= count:

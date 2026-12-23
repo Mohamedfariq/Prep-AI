@@ -190,6 +190,9 @@ async def get_oa_assessment(
         if q_id.startswith("code-"):
             prob = CodingBank.get_by_id(q_id)
             if prob:
+                from app.routers.recommendations import _default_starter_code
+
+                merged_starter = {**_default_starter_code(prob.title), **(prob.starter_code or {})}
                 coding_list.append({
                     "id": prob.id,
                     "section": "coding",
@@ -198,7 +201,7 @@ async def get_oa_assessment(
                     "topics": prob.topics,
                     "description": prob.description,
                     "constraints": prob.constraints,
-                    "starter_code": prob.starter_code,
+                    "starter_code": merged_starter,
                     "visible_test_cases": [
                         {"input": tc.input, "expected_output": tc.expected_output}
                         for tc in prob.visible_test_cases

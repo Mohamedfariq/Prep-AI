@@ -610,7 +610,7 @@ class LearningGainRecommender:
                 p_solve = cold_p
                 gain_pred = cold_g
 
-            zpd = math.exp(-((p_solve - p_target) ** 2) / (2.0 * p_sigma * p_sigma))
+            zpd = max(0.15, math.exp(-((p_solve - p_target) ** 2) / (2.0 * p_sigma * p_sigma)))
             score = (meta["w_company"] * max(gain_pred, 0.0) * zpd) / max(5.0, float(meta["exp_min"]))
             raw_scores.append(score)
 
@@ -693,11 +693,22 @@ class LearningGainRecommender:
             for slot_offset in range(n_explore):
                 if not remaining:
                     break
+                target_idx = replace_start + slot_offset
+                if target_idx >= len(final_selected):
+                    break
                 # Draw Beta posterior sample per remaining topic
                 topic_draws = {nt: rng.betavariate(ab[0], ab[1]) for nt, ab in topic_beta.items()}
                 # Prefer under-explored / uncertain-or-weak topics via lowest draw (or inverse knowledge Thompson)
                 sampled_topic = min(topic_draws.keys(), key=lambda t: topic_draws[t]) if topic_draws else remaining[0]["topic_id"]
                 t_pool = [c for c in remaining if c["topic_id"] == sampled_topic] or remaining
+                if daily_minutes is not None and int(daily_minutes) < 180:
+                    curr_used = sum(int(c.get("estimated_minutes") or 30) for c in final_selected)
+                    slot_slack = effective_daily_budget - curr_used + int(final_selected[target_idx].get("estimated_minutes") or 30)
+                    t_pool = [c for c in t_pool if int(c.get("estimated_minutes") or 30) <= slot_slack]
+                    if not t_pool:
+                        t_pool = [c for c in remaining if int(c.get("estimated_minutes") or 30) <= slot_slack]
+                    if not t_pool:
+                        continue
                 exp_item = rng.choice(t_pool)
                 remaining.remove(exp_item)
                 # Monte-Carlo / uniform-within-topic exploration propensity bounded above 0.01
@@ -705,9 +716,7 @@ class LearningGainRecommender:
                 exp_prop = explore_frac * (1.0 / n_topics_avail) * (1.0 / len(t_pool))
                 exp_item["is_exploration"] = True
                 exp_item["propensity"] = round(max(0.005, exp_prop), 6)
-                target_idx = replace_start + slot_offset
-                if target_idx < len(final_selected):
-                    final_selected[target_idx] = exp_item
+                final_selected[target_idx] = exp_item
 
         # Generate SHAP template reasons (zero LLM)
         selected_feats = [feat_dicts[c["_feat_idx"]] for c in final_selected]

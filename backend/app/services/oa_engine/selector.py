@@ -16,6 +16,7 @@ from app.models.candidate import SkillProfile
 from app.models.company import Company
 from app.models.oa import OAAttempt
 from app.models.question import Question
+from app.services.hybrid.evidence import canonical_topic_id
 from app.services.oa_engine.aptitude_bank import AptitudeBank, AptitudeQuestion
 from app.services.oa_engine.coding_bank import CodingBank, CodingProblem
 from app.services.oa_engine.cs_mcq_bank import CSMCQBank, CSQuestion
@@ -112,10 +113,15 @@ class OASelector:
                 enhanced = await SkillIntelligenceService.get_enhanced_skill_profile(db, user_id)
                 for sk in enhanced.get("skills", []):
                     t_name = str(sk.get("topic") or sk.get("topic_name") or "").lower()
+                    t_slug = str(sk.get("topic_id") or "")
+                    val = float(
+                        sk.get("prerequisite_adjusted_mastery", sk.get("mastery_probability", 0.35))
+                    )
                     if t_name:
-                        user_mastery_map[t_name] = float(
-                            sk.get("prerequisite_adjusted_mastery", sk.get("mastery_probability", 0.35))
-                        )
+                        user_mastery_map[t_name] = val
+                        user_mastery_map[canonical_topic_id(t_name)] = val
+                    if t_slug:
+                        user_mastery_map[canonical_topic_id(t_slug)] = val
                 overall_rating = float(enhanced.get("profile", {}).get("elo_rating") or 1200.0)
                 target_difficulty = recommend_target_difficulty(overall_rating)
             except Exception as exc:
@@ -125,6 +131,7 @@ class OASelector:
                 )
                 for sp in skills_res.scalars().all():
                     user_mastery_map[sp.topic_name.lower()] = sp.mastery_probability
+                    user_mastery_map[canonical_topic_id(sp.topic_name)] = sp.mastery_probability
 
         # 2. Fetch recently seen question IDs in user's previous OA attempts
         recently_seen_ids: set[str] = set()
@@ -188,7 +195,8 @@ class OASelector:
         for p in all_problems:
             # 1. Weakness score: 1 - average mastery across problem topics
             topic_masteries = [
-                user_mastery_map.get(t.lower(), 0.35) for t in p.topics
+                user_mastery_map.get(canonical_topic_id(t), user_mastery_map.get(t.lower(), 0.35))
+                for t in p.topics
             ]
             avg_mastery = sum(topic_masteries) / len(topic_masteries) if topic_masteries else 0.35
             weakness = 1.0 - avg_mastery

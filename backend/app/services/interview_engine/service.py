@@ -177,7 +177,14 @@ class InterviewEngine:
             return (score, str(q["id"]))
 
         candidates.sort(key=lambda q: (-_score(q)[0], _score(q)[1]))
-        return candidates[0]
+        if candidates:
+            return candidates[0]
+        fallback_pool = InterviewQuestionBank.build_company_round_pool(
+            company_id=None,
+            company_name="General",
+            round_info={"round_type": desired_rt, "topics": company_topics or ["Algorithms", "System Design"]},
+        )
+        return fallback_pool[0]
 
     @classmethod
     async def _load_effective_skill_context(
@@ -1844,6 +1851,11 @@ class InterviewEngine:
             prof.questions_solved = prev_solved + new_solved
             if prof.questions_attempted > 0:
                 prof.accuracy = round((prof.questions_solved / prof.questions_attempted) * 100.0, 1)
+
+        from app.config.settings import get_settings
+        if get_settings().resolved_recommender_policy != "baseline":
+            from app.services.hybrid.recommender import refresh_user_proficiencies
+            await refresh_user_proficiencies(db, user_id, company_id=interview.company_id)
 
         await db.commit()
         return await cls.get_session(db=db, session_id=interview.id, user_id=user_id)

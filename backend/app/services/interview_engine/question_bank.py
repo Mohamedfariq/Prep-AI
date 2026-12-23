@@ -630,6 +630,9 @@ class InterviewQuestionBank:
 
         scored.sort(key=lambda x: (-x[0], x[1]))
         chosen = scored[0][2]
+        from app.routers.recommendations import _default_starter_code
+
+        merged_starter = {**_default_starter_code(chosen.title), **(chosen.starter_code or {})}
         return {
             "id": chosen.id,
             "title": chosen.title,
@@ -637,7 +640,7 @@ class InterviewQuestionBank:
             "topics": chosen.topics,
             "description": chosen.description,
             "constraints": chosen.constraints,
-            "starter_code": chosen.starter_code,
+            "starter_code": merged_starter,
             "visible_test_cases": [tc.model_dump() for tc in chosen.visible_test_cases],
         }
 

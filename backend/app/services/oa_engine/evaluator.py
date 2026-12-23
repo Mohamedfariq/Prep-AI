@@ -506,5 +506,10 @@ class OAEvaluator:
                 profile.questions_solved = new_solved
                 if total_att > 0:
                     profile.accuracy = round((new_solved / total_att) * 100, 2)
+
+            from app.config.settings import get_settings
+            if get_settings().resolved_recommender_policy != "baseline":
+                from app.services.hybrid.recommender import refresh_user_proficiencies
+                await refresh_user_proficiencies(db, user_id, company_id=company_id)
         except Exception as e:
             logger.warning(f"Error in BKT/profile update for {user_id}: {e}")
