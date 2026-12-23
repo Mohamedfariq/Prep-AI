@@ -83,14 +83,24 @@ class DiagnosticAnswerItem(BaseModel):
     selected_index: int
 
 
+class DiagnosticCodingAnswerItem(BaseModel):
+    question_id: str
+    code: str
+    language: str = "python"
+
+
 class DiagnosticSubmitRequest(BaseModel):
-    answers: list[DiagnosticAnswerItem]
+    answers: list[DiagnosticAnswerItem] = []
+    coding_answers: list[DiagnosticCodingAnswerItem] = []
 
 
 class DiagnosticResultResponse(BaseModel):
     total_questions: int
     correct_count: int
     accuracy_percentage: float
+    coding_passed: int = 0
+    coding_total: int = 0
+    coding_results: list[dict[str, Any]] = []
     topic_scores: dict[str, float]
     updated_mastery_profiles: list[SkillProfileOut]
 

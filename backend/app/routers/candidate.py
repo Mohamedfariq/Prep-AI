@@ -17,6 +17,7 @@ from app.routers.dependencies import get_current_user
 from app.schemas.candidate import (
     CandidateProfileResponse,
     CandidateProfileUpdate,
+    DiagnosticAnswerItem,
     DiagnosticQuestionOut,
     DiagnosticResultResponse,
     DiagnosticSubmitRequest,
@@ -25,6 +26,12 @@ from app.schemas.candidate import (
     SkillProfileOut,
     TargetCompanyRequest,
 )
+from app.services.hybrid.event_logger import record_attempt_event, sync_skill_bkt_fields
+from app.services.hybrid.evidence import canonical_topic_id
+from app.integrations.judge0_client import Judge0Client
+from app.services.oa_engine.coding_bank import CodingBank
+from app.services.skill_model.analytics import SkillAnalyticsService
+from app.services.skill_model.elo import EloCalibrationService
 from app.services.resume_parser import (
     extract_text_from_pdf,
     parse_resume_with_llm,
@@ -325,15 +332,104 @@ async def delete_resume(
     return {"message": "Resume and associated profile data deleted successfully"}
 
 
+def _diag_coding_problems():
+    from app.routers.recommendations import _default_starter_code
+
+    picks = ["code-two-sum", "code-longest-substring"]
+    out = []
+    for pid in picks:
+        cb = CodingBank.get_by_id(pid)
+        if not cb:
+            continue
+        merged = {**_default_starter_code(cb.title), **(cb.starter_code or {})}
+        out.append({
+            "question_id": cb.id,
+            "title": cb.title,
+            "difficulty": cb.difficulty,
+            "topics": cb.topics,
+            "description": cb.description,
+            "constraints": cb.constraints,
+            "starter_code": merged,
+            "visible_test_cases": [
+                {"input": tc.input, "expected_output": tc.expected_output}
+                for tc in cb.visible_test_cases
+            ],
+        })
+    return out
+
+
+async def _ensure_diagnostic_questions_synced(session: AsyncSession) -> list[DiagnosticQuestion]:
+    import json
+    from pathlib import Path
+
+    existing = (await session.execute(select(DiagnosticQuestion))).scalars().all()
+    existing_ids = {q.id for q in existing}
+    json_path = Path(__file__).resolve().parent.parent / "config" / "diagnostic_questions.json"
+    if json_path.exists():
+        with open(json_path, "r", encoding="utf-8") as f:
+            items = json.load(f)
+        added = False
+        for q in items:
+            if q["id"] not in existing_ids:
+                session.add(
+                    DiagnosticQuestion(
+                        id=q["id"],
+                        topic_id=q["topic_id"],
+                        topic_name=q["topic_name"],
+                        question=q["question"],
+                        options=q["options"],
+                        correct_index=q["correct_index"],
+                        explanation=q.get("explanation", ""),
+                    )
+                )
+                added = True
+        if added:
+            await session.commit()
+    res = await session.execute(select(DiagnosticQuestion).order_by(DiagnosticQuestion.id))
+    return list(res.scalars().all())
+
+
 @router.get("/diagnostic/questions", response_model=list[DiagnosticQuestionOut])
 async def get_diagnostic_questions(session: AsyncSession = Depends(get_db)):
     """
-    Returns the 15 diagnostic questions for initial mastery calibration.
+    Returns all multi-domain diagnostic MCQs for skill calibration across DSA, CS Fundamentals, and Languages.
     Correct answers are hidden from the candidate.
     """
-    res = await session.execute(select(DiagnosticQuestion).order_by(DiagnosticQuestion.id))
-    questions = res.scalars().all()
-    return questions
+    return await _ensure_diagnostic_questions_synced(session)
+
+
+@router.get("/diagnostic/bundle")
+async def get_diagnostic_bundle(session: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    """Returns full multi-domain MCQs plus runnable 5-language diagnostic coding challenges."""
+    mcqs = await _ensure_diagnostic_questions_synced(session)
+    return {
+        "mcq_questions": [
+            {
+                "id": q.id,
+                "topic_id": q.topic_id,
+                "topic_name": q.topic_name,
+                "question": q.question,
+                "options": q.options,
+            }
+            for q in mcqs
+        ],
+        "coding_questions": _diag_coding_problems(),
+    }
+
+
+@router.post("/diagnostic/run-code")
+async def run_diagnostic_sample_code(
+    payload: dict[str, Any],
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    qid = str(payload.get("question_id") or "")
+    code = str(payload.get("code") or "")
+    language = str(payload.get("language") or "python")
+    cb = CodingBank.get_by_id(qid)
+    if not cb:
+        raise HTTPException(status_code=404, detail="Diagnostic coding problem not found")
+    res = await Judge0Client.execute_code(code=code, language=language, test_cases=cb.visible_test_cases)
+    return res.model_dump()
 
 
 @router.post("/diagnostic/submit", response_model=DiagnosticResultResponse)
@@ -343,14 +439,14 @@ async def submit_diagnostic(
     session: AsyncSession = Depends(get_db),
 ):
     """
-    Evaluates the 15 diagnostic answers and updates P(L0) = 0.70*diag + 0.30*(self_rating/5).
+    Evaluates all diagnostic MCQs + runnable coding problems against visible+hidden tests,
+    updates BKT SkillProfile, Elo rating, ErrorTags, AttemptEvents, and PerformanceHistory.
     """
-    res = await session.execute(select(DiagnosticQuestion))
-    all_questions = {q.id: q for q in res.scalars().all()}
-
+    all_questions = {q.id: q for q in await _ensure_diagnostic_questions_synced(session)}
+    now = datetime.now(timezone.utc)
     correct_count = 0
     total_questions = len(payload.answers)
-    topic_results: dict[str, list[bool]] = {}
+    topic_results: dict[str, list[float]] = {}
 
     for ans in payload.answers:
         q = all_questions.get(ans.question_id)
@@ -358,11 +454,94 @@ async def submit_diagnostic(
             is_correct = (ans.selected_index == q.correct_index)
             if is_correct:
                 correct_count += 1
-            topic_results.setdefault(q.topic_id, []).append(is_correct)
+            topic_results.setdefault(q.topic_id, []).append(1.0 if is_correct else 0.0)
+            await record_attempt_event(
+                session,
+                user_id=user.id,
+                item_id=q.id,
+                item_type="mcq",
+                source="diagnostic",
+                ts=now,
+                verdict="Accepted" if is_correct else "Wrong Answer",
+                score=1.0 if is_correct else 0.0,
+                partial=1.0 if is_correct else 0.0,
+                n_submissions=1,
+                error_tags=[] if is_correct else ["diagnostic_concept_gap"],
+                topic_id=q.topic_id,
+                difficulty="Medium",
+                source_event_key=f"diag:{user.id}:{q.id}:{int(now.timestamp())}",
+            )
+
+    coding_results: list[dict[str, Any]] = []
+    coding_passed = 0
+    for ca in payload.coding_answers:
+        cb = CodingBank.get_by_id(ca.question_id)
+        if not cb:
+            continue
+        all_cases = list(cb.visible_test_cases) + list(cb.hidden_test_cases)
+        exec_res = await Judge0Client.execute_code(
+            code=ca.code,
+            language=ca.language,
+            test_cases=all_cases,
+        )
+        passed_all = exec_res.test_cases_passed == exec_res.total_test_cases and exec_res.total_test_cases > 0
+        if passed_all:
+            coding_passed += 1
+            correct_count += 1
+        total_questions += 1
+        sc = float(exec_res.partial_score)
+        for t_raw in cb.topics:
+            topic_results.setdefault(canonical_topic_id(t_raw), []).append(sc)
+        prim_tid = canonical_topic_id(cb.topics[0] if cb.topics else "arrays")
+        att_key = f"diag-code:{user.id}:{cb.id}:{int(now.timestamp())}"
+        await EloCalibrationService.record_attempt_elo(
+            db=session,
+            user_id=user.id,
+            question_id=cb.id,
+            observed_score=sc,
+            attempt_id=att_key,
+            topic_id=prim_tid,
+            difficulty=cb.difficulty,
+        )
+        if not passed_all:
+            await SkillAnalyticsService.log_error_tags(
+                db=session,
+                user_id=user.id,
+                attempt_id=att_key,
+                question_id=cb.id,
+                topic_id=prim_tid,
+                tags=[exec_res.status or "wrong_answer"],
+            )
+        await record_attempt_event(
+            session,
+            user_id=user.id,
+            item_id=cb.id,
+            item_type="coding",
+            source="diagnostic",
+            ts=now,
+            verdict=exec_res.status,
+            score=sc,
+            partial=sc,
+            time_s=round(exec_res.execution_time_ms / 1000.0, 2),
+            n_submissions=1,
+            error_tags=[] if passed_all else [exec_res.status or "wrong_answer"],
+            topic_id=prim_tid,
+            difficulty=cb.difficulty,
+            source_event_key=att_key,
+        )
+        coding_results.append({
+            "question_id": cb.id,
+            "title": cb.title,
+            "status": exec_res.status,
+            "passed": passed_all,
+            "test_cases_passed": exec_res.test_cases_passed,
+            "total_test_cases": exec_res.total_test_cases,
+            "partial_score": sc,
+        })
 
     accuracy_pct = round((correct_count / total_questions * 100), 2) if total_questions > 0 else 0.0
 
-    # Ensure all user skills are initialized
+    # Ensure all user skills are initialized and calibrated
     await sync_user_taxonomy_skills(session, user.id)
 
     skill_res = await session.execute(
@@ -374,13 +553,16 @@ async def submit_diagnostic(
     for skill in skills:
         if skill.topic_id in topic_results:
             results = topic_results[skill.topic_id]
-            topic_score = sum(1 for r in results if r) / len(results)
+            topic_score = sum(results) / len(results)
             topic_scores[skill.topic_id] = round(topic_score, 2)
             skill.diagnostic_score = round(topic_score, 2)
-            skill.mastery_probability = calculate_bkt_prior(
+            new_p0 = calculate_bkt_prior(
                 diagnostic_score=topic_score,
                 self_rating=skill.self_rating,
             )
+            sync_skill_bkt_fields(skill, new_p0)
+            skill.attempts = int(skill.attempts or 0) + len(results)
+            skill.updated_at = now
 
     # Update overall mastery on CandidateProfile
     all_mastery = [s.mastery_probability for s in skills]
@@ -393,6 +575,32 @@ async def submit_diagnostic(
     if profile:
         profile.overall_mastery = avg_mastery
         profile.accuracy = accuracy_pct
+        profile.questions_attempted = int(profile.questions_attempted or 0) + total_questions
+        profile.questions_solved = int(profile.questions_solved or 0) + correct_count
+
+    session.add(
+        PerformanceHistory(
+            user_id=user.id,
+            event_type="diagnostic",
+            reference_id=f"diag-{user.id}-{int(now.timestamp())}",
+            topic_id=",".join(list(topic_scores.keys())[:4]) or "multi-domain",
+            score=accuracy_pct,
+            accuracy=accuracy_pct,
+            time_spent_seconds=0,
+            details={
+                "mcq_answered": len(payload.answers),
+                "coding_submitted": len(coding_results),
+                "coding_passed": coding_passed,
+                "topic_scores": topic_scores,
+            },
+            ts=now,
+        )
+    )
+
+    from app.config.settings import get_settings
+    if get_settings().resolved_recommender_policy != "baseline":
+        from app.services.hybrid.recommender import refresh_user_proficiencies
+        await refresh_user_proficiencies(session, user.id)
 
     await session.commit()
 
@@ -400,6 +608,9 @@ async def submit_diagnostic(
         total_questions=total_questions,
         correct_count=correct_count,
         accuracy_percentage=accuracy_pct,
+        coding_passed=coding_passed,
+        coding_total=len(coding_results),
+        coding_results=coding_results,
         topic_scores=topic_scores,
         updated_mastery_profiles=[SkillProfileOut.from_orm(s) for s in skills],
     )

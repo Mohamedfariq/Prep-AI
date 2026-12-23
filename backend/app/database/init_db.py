@@ -70,14 +70,16 @@ async def init_db() -> None:
 
     # Seed diagnostic questions and companies if not present
     async with AsyncSessionLocal() as session:
-        # Check diagnostic questions
-        res = await session.execute(select(DiagnosticQuestion).limit(1))
-        if not res.scalars().first():
-            json_path = Path(__file__).resolve().parent.parent / "config" / "diagnostic_questions.json"
-            if json_path.exists():
-                with open(json_path, "r", encoding="utf-8") as f:
-                    questions_data = json.load(f)
-                    for q in questions_data:
+        # Sync all diagnostic questions by ID so expanded diagnostic banks automatically populate
+        existing_diag_ids = set(
+            (await session.execute(select(DiagnosticQuestion.id))).scalars().all()
+        )
+        json_path = Path(__file__).resolve().parent.parent / "config" / "diagnostic_questions.json"
+        if json_path.exists():
+            with open(json_path, "r", encoding="utf-8") as f:
+                questions_data = json.load(f)
+                for q in questions_data:
+                    if q["id"] not in existing_diag_ids:
                         diag = DiagnosticQuestion(
                             id=q["id"],
                             topic_id=q["topic_id"],

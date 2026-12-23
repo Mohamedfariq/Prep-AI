@@ -133,5 +133,158 @@
     "options": ["Consistency vs Availability", "Latency vs Throughput", "Concurrency vs Durability", "Atomicity vs Performance"],
     "correct_index": 0,
     "explanation": "When network partitions occur, distributed systems must trade off between either remaining consistent (C) or remaining available (A)."
+  },
+  {
+    "id": "diag-16",
+    "topic_id": "binary-search-trees",
+    "topic_name": "Binary Search Trees (BST)",
+    "question": "What is the worst-case time complexity of searching for a key in an unbalanced Binary Search Tree with N nodes?",
+    "options": ["O(1)", "O(log N)", "O(N)", "O(N log N)"],
+    "correct_index": 2,
+    "explanation": "If keys are inserted in sorted order, an unbalanced BST degenerates into a skewed chain of height N, making search O(N)."
+  },
+  {
+    "id": "diag-17",
+    "topic_id": "greedy",
+    "topic_name": "Greedy Algorithms",
+    "question": "In the Activity Selection Problem (selecting the maximum number of non-overlapping intervals), sorting intervals by which criterion gives an optimal greedy schedule?",
+    "options": ["Earliest start time", "Shortest duration", "Earliest finish time", "Latest start time"],
+    "correct_index": 2,
+    "explanation": "Choosing the compatible activity that finishes earliest leaves the maximum remaining time budget for subsequent activities."
+  },
+  {
+    "id": "diag-18",
+    "topic_id": "sliding-window",
+    "topic_name": "Sliding Window",
+    "question": "Why can the variable-size sliding window technique solve 'Longest Subarray with Sum <= K' (positive integers) in O(N) time instead of O(N^2)?",
+    "options": ["Prefix sums are strictly decreasing", "Both left and right pointers move monotonically forward at most N times total", "It builds a segment tree in O(1)", "It skips negative elements dynamically"],
+    "correct_index": 1,
+    "explanation": "Because array values are positive, shrinking the window strictly reduces the sum, so neither pointer ever backtracks."
+  },
+  {
+    "id": "diag-19",
+    "topic_id": "two-pointers",
+    "topic_name": "Two Pointers",
+    "question": "To find a pair summing to Target in a sorted array of N elements using O(1) extra space, how should two pointers initialized at both ends move?",
+    "options": ["Advance left when sum > target; decrement right when sum < target", "Advance left when sum < target; decrement right when sum > target", "Move both pointers simultaneously inward regardless of sum", "Reset right pointer to N-1 after every increment of left"],
+    "correct_index": 1,
+    "explanation": "When current sum is too small, increasing left raises the sum; when too large, decreasing right lowers it."
+  },
+  {
+    "id": "diag-20",
+    "topic_id": "heaps",
+    "topic_name": "Heaps & Priority Queues",
+    "question": "What is the time complexity to build a binary heap bottom-up (heapify) from an unsorted array of N elements?",
+    "options": ["O(N log N)", "O(N)", "O(log N)", "O(N^2)"],
+    "correct_index": 1,
+    "explanation": "Floyd's bottom-up heapify aggregates geometrically decreasing work per level, converging to linear O(N) time."
+  },
+  {
+    "id": "diag-21",
+    "topic_id": "backtracking",
+    "topic_name": "Backtracking",
+    "question": "What distinguishes Backtracking from naive brute-force recursion?",
+    "options": ["Backtracking stores all answers in a hash table", "Backtracking prunes partial candidates as soon as constraints are violated instead of exploring dead subtrees", "Backtracking never uses recursion", "Backtracking guarantees polynomial runtime on NP-complete problems"],
+    "correct_index": 1,
+    "explanation": "Constraint-based pruning abandons invalid partial states early, dramatically shrinking the search tree."
+  },
+  {
+    "id": "diag-22",
+    "topic_id": "trie",
+    "topic_name": "Trie (Prefix Tree)",
+    "question": "What is the worst-case time complexity to search whether a prefix of length L exists inside a Trie containing N words?",
+    "options": ["O(N)", "O(N log L)", "O(L)", "O(N * L)"],
+    "correct_index": 2,
+    "explanation": "Trie lookup traverses at most one edge per character in the query prefix, requiring O(L) time independent of N."
+  },
+  {
+    "id": "diag-23",
+    "topic_id": "bit-manipulation",
+    "topic_name": "Bit Manipulation",
+    "question": "What does the bitwise expression `n & (n - 1)` do for any positive integer n?",
+    "options": ["Toggles all bits of n", "Clears the lowest set (rightmost 1) bit of n", "Doubles the value of n", "Extracts the sign bit of n"],
+    "correct_index": 1,
+    "explanation": "Subtracting 1 flips the rightmost 1-bit and all trailing 0s; ANDing with n clears exactly that lowest set bit."
+  },
+  {
+    "id": "diag-24",
+    "topic_id": "recursion",
+    "topic_name": "Recursion & Divide and Conquer",
+    "question": "Using the Master Theorem, what is the asymptotic solution to the recurrence T(N) = 2T(N/2) + O(N)?",
+    "options": ["O(N)", "O(N log N)", "O(N^2)", "O(log N)"],
+    "correct_index": 1,
+    "explanation": "Since a=2, b=2, f(N)=N = Theta(N^(log_2 2)), Case 2 of the Master Theorem yields Theta(N log N)."
+  },
+  {
+    "id": "diag-25",
+    "topic_id": "hashing",
+    "topic_name": "Hashing & Hash Tables",
+    "question": "What occurs when a hash table's load factor grows too high without rehashing?",
+    "options": ["Space complexity drops to O(1)", "Collision chains lengthen, degrading lookup from O(1) expected toward O(N)", "Keys automatically sort themselves", "All buckets become immutable"],
+    "correct_index": 1,
+    "explanation": "High load factor increases hash collisions, causing longer probing sequences or linked buckets."
+  },
+  {
+    "id": "diag-26",
+    "topic_id": "application-protocols",
+    "topic_name": "Application Protocols",
+    "question": "Which DNS record type maps a hostname directly to an IPv4 address?",
+    "options": ["MX", "CNAME", "A", "TXT"],
+    "correct_index": 2,
+    "explanation": "An 'A' record maps a domain name to its 32-bit IPv4 address (while AAAA maps to IPv6)."
+  },
+  {
+    "id": "diag-27",
+    "topic_id": "design-patterns",
+    "topic_name": "Design Patterns",
+    "question": "Which behavioral design pattern defines a family of interchangeable algorithms and lets clients swap them dynamically at runtime?",
+    "options": ["Singleton", "Strategy", "Builder", "Facade"],
+    "correct_index": 1,
+    "explanation": "The Strategy pattern encapsulates each algorithm behind a common interface so behavior can be swapped without modifying callers."
+  },
+  {
+    "id": "diag-28",
+    "topic_id": "python-lang",
+    "topic_name": "Python",
+    "question": "How does the Python Global Interpreter Lock (GIL) affect CPU-bound vs I/O-bound multi-threaded workloads in CPython?",
+    "options": ["Threads run CPU-bound bytecode in parallel across all cores", "Only one thread executes Python bytecode at a time, so CPU-bound tasks need multiprocessing while I/O releases the GIL", "The GIL disables async/await coroutines", "The GIL prevents allocating lists inside functions"],
+    "correct_index": 1,
+    "explanation": "CPython's GIL serializes bytecode execution across threads, making multiprocessing preferable for CPU-bound work."
+  },
+  {
+    "id": "diag-29",
+    "topic_id": "java-lang",
+    "topic_name": "Java",
+    "question": "Why must overriding `equals(Object o)` in Java always be paired with overriding `hashCode()`?",
+    "options": ["The JVM refuses to compile without both", "Equal objects must produce identical hash codes to satisfy HashMap/HashSet contracts", "hashCode() automatically serializes objects to JSON", "Garbage collection pauses otherwise"],
+    "correct_index": 1,
+    "explanation": "Hash-based collections rely on identical hashCode() values for objects that are equal according to equals()."
+  },
+  {
+    "id": "diag-30",
+    "topic_id": "cpp-lang",
+    "topic_name": "C++",
+    "question": "In modern C++, what does RAII (Resource Acquisition Is Initialization) guarantee?",
+    "options": ["Dynamic memory is garbage collected on a background thread", "Resources acquired in a constructor are deterministically released when the owning object leaves scope in its destructor", "All variables are passed by value", "Templates compile without type checks"],
+    "correct_index": 1,
+    "explanation": "Binding resource lifetime to stack object scope ensures leak-free cleanup even during exceptions."
+  },
+  {
+    "id": "diag-31",
+    "topic_id": "javascript-lang",
+    "topic_name": "JavaScript / TypeScript",
+    "question": "In the JavaScript Event Loop, which queue is drained first immediately after the current call stack empties?",
+    "options": ["Macrotask queue (setTimeout)", "Microtask queue (Promise callbacks)", "RequestAnimationFrame queue", "DNS resolver queue"],
+    "correct_index": 1,
+    "explanation": "Microtasks (such as Promise `.then` / `await` continuations) run to completion before the next macrotask."
+  },
+  {
+    "id": "diag-32",
+    "topic_id": "sql-queries",
+    "topic_name": "SQL Query Crafting",
+    "question": "Which SQL clause filters groups created by `GROUP BY` after aggregate functions are computed?",
+    "options": ["WHERE", "HAVING", "ORDER BY", "DISTINCT"],
+    "correct_index": 1,
+    "explanation": "WHERE filters individual rows before grouping; HAVING filters aggregated groups after GROUP BY."
   }
 ]
