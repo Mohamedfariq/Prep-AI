@@ -1,5 +1,4 @@
 import {
-  Activity,
   AlertCircle,
   ArrowRight,
   Building2,
@@ -8,13 +7,9 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Cpu,
-  Database,
   ExternalLink,
   FileSpreadsheet,
   Filter,
-  Globe,
-  Layers,
   Link as LinkIcon,
   MessageSquarePlus,
   Mic,
@@ -23,9 +18,7 @@ import {
   RefreshCw,
   Search,
   Shield,
-  Sparkles,
   Terminal,
-  Upload,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -63,32 +56,6 @@ interface ExperienceItem {
   created_at: string | null;
 }
 
-interface CollectionStats {
-  total_sources: number;
-  active_sources: number;
-  raw_documents_stored: number;
-  interview_experiences_extracted: number;
-  questions_from_collection: number;
-}
-
-interface PipelineTelemetry {
-  queue: {
-    raw_pending_processing: number;
-    approved_documents: number;
-    quarantined_documents: number;
-  };
-  data_stores: {
-    interview_experiences: number;
-    questions_indexed: number;
-    companies_indexed: number;
-  };
-  pipeline_stages: {
-    stage: number;
-    name: string;
-    status: string;
-  }[];
-}
-
 // Marquee companies quick filter list
 const TOP_MARQUEE_COMPANIES = [
   'All',
@@ -122,8 +89,6 @@ const TOP_MARQUEE_COMPANIES = [
 export function Interview() {
   const navigate = useNavigate();
   const [experiences, setExperiences] = useState<ExperienceItem[]>([]);
-  const [stats, setStats] = useState<CollectionStats | null>(null);
-  const [pipelineData, setPipelineData] = useState<PipelineTelemetry | null>(null);
   const [companiesList, setCompaniesList] = useState<Company[]>([]);
   const [selectedSimCompany, setSelectedSimCompany] = useState<string>('amazon');
   const [selectedSimRound, setSelectedSimRound] = useState<number>(2);
@@ -138,9 +103,6 @@ export function Interview() {
   const [filterCompany, setFilterCompany] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [isProcessingPipeline, setIsProcessingPipeline] = useState(false);
-  const [isAggregating, setIsAggregating] = useState(false);
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | 'approved' | 'pending'>('all');
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
@@ -264,16 +226,12 @@ export function Interview() {
   async function fetchData() {
     setLoading(true);
     try {
-      const [expRes, statsRes, pipeRes, compRes, sessRes] = await Promise.all([
+      const [expRes, compRes, sessRes] = await Promise.all([
         api.get<ExperienceItem[]>('/api/collection/experiences?limit=150'),
-        api.get<CollectionStats>('/api/collection/stats'),
-        api.get<PipelineTelemetry>('/api/pipeline/telemetry'),
         api.get('/api/companies?limit=100'),
         api.get('/api/interview/sessions?limit=6').catch(() => ({ data: { sessions: [] } })),
       ]);
       setExperiences(expRes.data || []);
-      setStats(statsRes.data || null);
-      setPipelineData(pipeRes.data || null);
       setCompaniesList(compRes.data?.companies || []);
       setRecentSessions(sessRes.data?.sessions || []);
     } catch (err) {
@@ -344,62 +302,9 @@ export function Interview() {
     }
   }
 
-  async function handleRunPipeline() {
-    setIsProcessingPipeline(true);
-    try {
-      const res = await api.post('/api/pipeline/run');
-      setUploadMessage(
-        `Data Pipeline completed: ${res.data.total_processed ?? 0} documents processed (${res.data.approved ?? 0} approved, ${res.data.failed ?? 0} quarantined). All 8 stages executed successfully.`,
-      );
-      await fetchData();
-    } catch (err: any) {
-      setUploadMessage(err.response?.data?.detail || 'Pipeline run failed.');
-    } finally {
-      setIsProcessingPipeline(false);
-    }
-  }
-
-  async function handleRunAggregation() {
-    setIsAggregating(true);
-    try {
-      const res = await api.post('/api/pipeline/aggregate');
-      setUploadMessage(
-        `Bayesian shrinkage aggregation successfully recomputed across ${res.data.total_companies_aggregated ?? 0} companies. Company profiles updated.`,
-      );
-      await fetchData();
-    } catch (err: any) {
-      setUploadMessage(err.response?.data?.detail || 'Aggregation run failed.');
-    } finally {
-      setIsAggregating(false);
-    }
-  }
-
   useEffect(() => {
     fetchData();
   }, []);
-
-  async function handleCsvUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setUploading(true);
-    setUploadMessage(null);
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await api.post('/api/collection/upload-csv', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      setUploadMessage(
-        `Successfully ingested ${res.data.result?.documents_collected ?? 0} experiences (${res.data.result?.new_questions_indexed ?? 0} new questions indexed). PII scrubbed.`,
-      );
-      await fetchData();
-    } catch (err: any) {
-      setUploadMessage(err.response?.data?.detail || 'CSV upload failed.');
-    } finally {
-      setUploading(false);
-    }
-  }
 
   // Alphabetical list of unique company names from loaded experiences
   const allAvailableCompanies = useMemo(() => {
@@ -466,18 +371,6 @@ export function Interview() {
               <span>Share Experience</span>
             </button>
 
-            <label className="secondary-btn cursor-pointer text-xs py-2 px-3 inline-flex items-center gap-1.5 shadow-sm border-white/[0.08] bg-white/[0.03] text-zinc-200 hover:bg-white/[0.04]">
-              <Upload className="h-3.5 w-3.5 text-zinc-400" />
-              <span>{uploading ? 'Processing...' : 'Upload Senior CSV'}</span>
-              <input
-                type="file"
-                accept=".csv"
-                className="hidden"
-                disabled={uploading}
-                onChange={handleCsvUpload}
-              />
-            </label>
-
             <button
               onClick={fetchData}
               className="secondary-btn text-xs py-2 px-2.5 inline-flex items-center gap-1 border-white/[0.08] bg-white/[0.03] text-zinc-200 hover:bg-white/[0.04]"
@@ -502,116 +395,6 @@ export function Interview() {
             </button>
           </div>
         )}
-
-        {/* Live Pipeline Telemetry Stats */}
-        {stats && (
-          <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-white/[0.06]">
-            <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                <Globe className="h-3.5 w-3.5 text-[#A78BFA]" />
-                Permitted Sources
-              </div>
-              <div className="text-lg font-black mt-1 text-white">
-                {stats.active_sources} / {stats.total_sources} Active
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                <Database className="h-3.5 w-3.5 text-emerald-400" />
-                Raw Documents
-              </div>
-              <div className="text-lg font-black mt-1 text-white">
-                {stats.raw_documents_stored} Ingested
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                <Layers className="h-3.5 w-3.5 text-[#A78BFA]" />
-                Verified Debriefs
-              </div>
-              <div className="text-lg font-black mt-1 text-white">
-                {experiences.length} Loaded
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                Indexed Questions
-              </div>
-              <div className="text-lg font-black mt-1 text-white">
-                {stats.questions_from_collection} Indexed
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Automated Data Pipeline Flow & Live Orchestration */}
-        <div className="mt-6 pt-5 border-t border-white/[0.06]">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-            <div className="flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#142d2b] border border-emerald-500/30 text-emerald-400">
-                <Cpu className="h-4 w-4" />
-              </span>
-              <h2 className="text-xs sm:text-sm font-bold text-white uppercase tracking-wider">
-                Automated 8-Stage Data Pipeline
-              </h2>
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#142d2b] border border-emerald-500/30 text-emerald-300">
-                8/8 Stages Active
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                disabled={isProcessingPipeline}
-                onClick={handleRunPipeline}
-                className="secondary-btn text-xs py-1.5 px-2.5 flex items-center gap-1.5 disabled:opacity-50 border-white/[0.08] bg-white/[0.03] text-zinc-200 hover:bg-white/[0.04]"
-                title="Process raw documents queue through all 8 stages"
-              >
-                <Play className="h-3 w-3 text-emerald-400" />
-                <span>{isProcessingPipeline ? 'Processing Queue...' : 'Run Pipeline'}</span>
-              </button>
-
-              <button
-                disabled={isAggregating}
-                onClick={handleRunAggregation}
-                className="secondary-btn text-xs py-1.5 px-2.5 flex items-center gap-1.5 disabled:opacity-50 border-white/[0.08] bg-white/[0.03] text-zinc-200 hover:bg-white/[0.04]"
-                title="Recompute Bayesian shrinkage and recency profiles across all companies"
-              >
-                <Activity className="h-3 w-3 text-[#A78BFA]" />
-                <span>{isAggregating ? 'Aggregating...' : 'Fuse Intelligence'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 8-Stage Pipeline Breadcrumb */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 text-center text-[11px] pt-1">
-            {[
-              { stage: 1, label: 'Clean & Scrub PII' },
-              { stage: 2, label: 'SHA-256 Dedupe' },
-              { stage: 3, label: 'NLP Extraction' },
-              { stage: 4, label: 'Rapidfuzz Map' },
-              { stage: 5, label: 'ML/LLM Classify' },
-              { stage: 6, label: '384-dim Embed' },
-              { stage: 7, label: 'PostgreSQL Store' },
-              { stage: 8, label: 'Bayesian Fusion' },
-            ].map((stg) => (
-              <div
-                key={stg.stage}
-                className="rounded-lg bg-white/[0.03] p-2 border border-white/[0.08] flex flex-col items-center justify-center gap-1 shadow-2xs"
-              >
-                <span className="h-4 w-4 rounded-full bg-white/[0.05] text-[#C4B5FD] text-[10px] font-bold grid place-items-center">
-                  {stg.stage}
-                </span>
-                <span className="font-semibold text-zinc-200 text-[10px] leading-tight">
-                  {stg.label}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
       </section>
 
       {/* Interactive Voice Technical Interview & All-Rounds Simulator Launcher */}
