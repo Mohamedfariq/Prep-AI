@@ -39,6 +39,9 @@ class TranscriptionResult:
 class VoiceService:
     """Provider-agnostic voice service facade used by WebSocket & REST interview routes."""
 
+    _tts_cache: dict[tuple[str, str], bytes] = {}
+    _MAX_TTS_CACHE = 80
+
     @classmethod
     def stt_status(cls) -> dict[str, Any]:
         return {
@@ -103,20 +106,39 @@ class VoiceService:
         voice: str = "en-US-AndrewMultilingualNeural",
         rate: str = "+4%",
     ) -> bytes | None:
-        """Synthesizes natural human neural MP3 audio via Microsoft Edge Neural TTS (`edge-tts`)."""
+        """Synthesizes consistent natural human neural MP3 audio via Microsoft Edge Neural TTS (`edge-tts`) with caching and retry."""
+        import asyncio
+
         cleaned = cls.prepare_tts_payload(text)["text"]
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
         if not cleaned:
             return None
-        try:
-            import edge_tts
 
-            comm = edge_tts.Communicate(cleaned, voice=voice, rate=rate)
-            buf = bytearray()
-            async for chunk in comm.stream():
-                if chunk.get("type") == "audio" and chunk.get("data"):
-                    buf.extend(chunk["data"])
-            return bytes(buf) if len(buf) > 0 else None
-        except Exception as exc:
-            logger.info(f"Neural TTS synthesis fallback to Web Speech: {exc}")
-            return None
+        cache_key = (voice, cleaned)
+        if cache_key in cls._tts_cache:
+            return cls._tts_cache[cache_key]
+
+        for attempt in range(2):
+            try:
+                import edge_tts
+
+                async def _synth() -> bytes:
+                    comm = edge_tts.Communicate(cleaned, voice=voice, rate=rate)
+                    buf = bytearray()
+                    async for chunk in comm.stream():
+                        if chunk.get("type") == "audio" and chunk.get("data"):
+                            buf.extend(chunk["data"])
+                    return bytes(buf)
+
+                audio_bytes = await asyncio.wait_for(_synth(), timeout=8.0)
+                if len(audio_bytes) > 200:
+                    if len(cls._tts_cache) >= cls._MAX_TTS_CACHE:
+                        cls._tts_cache.pop(next(iter(cls._tts_cache)), None)
+                    cls._tts_cache[cache_key] = audio_bytes
+                    return audio_bytes
+            except Exception as exc:
+                logger.info(f"Neural TTS synthesis attempt {attempt + 1} notice: {exc}")
+                if attempt == 0:
+                    await asyncio.sleep(0.15)
+        return None
 

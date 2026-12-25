@@ -81,7 +81,7 @@ TRANSITION_TABLE: dict[tuple[InterviewState, InterviewOutcome], InterviewState] 
     # Project Question outcomes
     (InterviewState.PROJECT_Q, InterviewOutcome.STRONG): InterviewState.BEHAVIORAL_Q,
     (InterviewState.PROJECT_Q, InterviewOutcome.PARTIAL): InterviewState.FOLLOWUP,
-    (InterviewState.PROJECT_Q, InterviewOutcome.WEAK): InterviewState.BEHAVIORAL_Q,
+    (InterviewState.PROJECT_Q, InterviewOutcome.WEAK): InterviewState.FOLLOWUP,
 
     # Behavioral Question outcomes
     (InterviewState.BEHAVIORAL_Q, InterviewOutcome.STRONG): InterviewState.BEHAVIORAL_Q,
@@ -100,6 +100,7 @@ def compute_next_state(
     time_remaining_sec: int,
     coding_completed: bool = False,
     parent_question_state: InterviewState | None = None,
+    llm_next_action: str | None = None,
 ) -> tuple[InterviewState, int]:
     """
     Applies Module 17 transition table + deterministic guards.
@@ -121,10 +122,15 @@ def compute_next_state(
         return InterviewState.CONCEPT_Q, 0
 
     is_followup_outcome = outcome in (InterviewOutcome.PARTIAL, InterviewOutcome.WEAK)
+    wants_llm_followup = str(llm_next_action or "").upper() in (
+        "ASK_FOLLOWUP",
+        "CLARIFY_MISCONCEPTION",
+        "STEP_DOWN_HINT",
+    )
 
     # Guard: depth cap (3) or resolved follow-up -> move on to next main stage/question
     if current_state in (InterviewState.FOLLOWUP, InterviewState.DEEPER_FOLLOWUP):
-        if depth >= MAX_FOLLOWUP_DEPTH or outcome == InterviewOutcome.STRONG or current_state == InterviewState.DEEPER_FOLLOWUP:
+        if depth >= MAX_FOLLOWUP_DEPTH or (outcome == InterviewOutcome.STRONG and not wants_llm_followup) or current_state == InterviewState.DEEPER_FOLLOWUP:
             if question_count >= max_questions:
                 return InterviewState.FINAL, 0
             return _next_main_stage(
@@ -135,10 +141,18 @@ def compute_next_state(
                 last_main_state=parent_question_state or current_state,
             ), 0
 
+    if wants_llm_followup and current_state in (
+        InterviewState.CONCEPT_Q,
+        InterviewState.PROJECT_Q,
+        InterviewState.BEHAVIORAL_Q,
+    ) and depth < 2:
+        target = InterviewState.FOLLOWUP if depth == 0 else InterviewState.DEEPER_FOLLOWUP
+        return target, depth + 1
+
     next_state = TRANSITION_TABLE.get((current_state, outcome), InterviewState.CONCEPT_Q)
 
     # Enter follow-up / deeper follow-up within depth cap
-    if next_state in (InterviewState.FOLLOWUP, InterviewState.DEEPER_FOLLOWUP) and is_followup_outcome:
+    if next_state in (InterviewState.FOLLOWUP, InterviewState.DEEPER_FOLLOWUP) and (is_followup_outcome or wants_llm_followup):
         if depth < MAX_FOLLOWUP_DEPTH:
             target = InterviewState.FOLLOWUP if depth == 0 else InterviewState.DEEPER_FOLLOWUP
             return target, depth + 1

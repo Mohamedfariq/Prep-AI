@@ -123,27 +123,20 @@ class STTClient:
 
         providers = []
         if groq_key and groq_key.startswith("gsk_"):
-            if mode == "live":
-                # Fast lowest-latency live streaming captioning
-                providers.append((
-                    "groq-whisper-large-v3-turbo",
-                    "https://api.groq.com/openai/v1/audio/transcriptions",
-                    groq_key,
-                    "whisper-large-v3-turbo",
-                ))
-            else:
-                # Highest accuracy technical parsing for final answer, turbo as fast fallback
+            # `whisper-large-v3-turbo` is ~5-8x faster (<400ms) while preserving high accuracy via `initial_prompt`;
+            # keep `whisper-large-v3` only as cloud fallback on final mode.
+            providers.append((
+                "groq-whisper-large-v3-turbo",
+                "https://api.groq.com/openai/v1/audio/transcriptions",
+                groq_key,
+                "whisper-large-v3-turbo",
+            ))
+            if mode != "live":
                 providers.append((
                     "groq-whisper-large-v3",
                     "https://api.groq.com/openai/v1/audio/transcriptions",
                     groq_key,
                     "whisper-large-v3",
-                ))
-                providers.append((
-                    "groq-whisper-large-v3-turbo",
-                    "https://api.groq.com/openai/v1/audio/transcriptions",
-                    groq_key,
-                    "whisper-large-v3-turbo",
                 ))
         if openai_key and openai_key.startswith("sk-"):
             providers.append((
@@ -247,6 +240,22 @@ class STTClient:
         Groq Whisper (`whisper-large-v3` for high-accuracy final / `whisper-large-v3-turbo` for live captions)
         primed with CS/DSA interview vocabulary (`temperature=0`, `initial_prompt`).
         """
+        # Prefer fast cloud Whisper (`whisper-large-v3-turbo`, ~300ms) when Groq/OpenAI key is configured,
+        # falling back to local CPU `faster-whisper` only if cloud STT is unavailable or unconfigured.
+        settings = get_settings()
+        groq_key = (os.getenv("GROQ_API_KEY") or settings.groq_api_key or "").strip()
+        openai_key = (os.getenv("OPENAI_API_KEY") or settings.openai_api_key or "").strip()
+        if (groq_key and groq_key.startswith("gsk_")) or (openai_key and openai_key.startswith("sk-")):
+            cloud_res = cls._transcribe_via_groq_or_openai(
+                audio_bytes=audio_bytes,
+                suffix=suffix,
+                duration_seconds=duration_seconds,
+                context_prompt=context_prompt,
+                mode=mode,
+            )
+            if cloud_res is not None:
+                return cloud_res
+
         model = cls._get_model()
         prompt_text = cls._build_prompt(context_prompt)
         if model is not None:
@@ -258,7 +267,7 @@ class STTClient:
 
                 raw_segments, info = model.transcribe(
                     tmp_path,
-                    beam_size=1 if mode == "live" else 5,
+                    beam_size=1 if mode == "live" else 2,
                     vad_filter=True,
                     language="en",
                     initial_prompt=prompt_text,

@@ -10,6 +10,7 @@ Orchestrates company-round-tailored interviews across all 100+ companies:
 
 from datetime import datetime, timedelta, timezone
 import logging
+import re
 from typing import Any
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -799,7 +800,16 @@ class InterviewEngine:
             intro_attempts = int(state.get("intro_attempts") or 0) + 1
             state["intro_attempts"] = intro_attempts
             prior_intro = state.get("intro_text", "")
-            combined_intro = f"{prior_intro} {answer_text}".strip()[:1200]
+            # Reject speaker-bleed echo if mic accidentally captured the interviewer's own greeting
+            clean_ans_toks = [w for w in re.findall(r"[a-z0-9]+", answer_text.lower()) if len(w) > 2]
+            prompt_toks = set(re.findall(r"[a-z0-9]+", (curr_q.get("prompt") or "").lower()))
+            echo_ratio = (
+                sum(1 for w in clean_ans_toks if w in prompt_toks) / len(clean_ans_toks)
+                if clean_ans_toks
+                else 0.0
+            )
+            is_echo = 0 < len(clean_ans_toks) <= 14 and echo_ratio >= 0.72 and intro_attempts < 4
+            combined_intro = prior_intro if is_echo else f"{prior_intro} {answer_text}".strip()[:1200]
             state["intro_text"] = combined_intro
             highlights = cls._extract_intro_highlights(combined_intro)
 
@@ -1177,6 +1187,7 @@ class InterviewEngine:
             time_remaining_sec=time_remaining,
             coding_completed=bool(state.get("coding_completed", False)),
             parent_question_state=parent_state_enum,
+            llm_next_action=eval_res.get("next_action"),
         )
 
         diff_mode = (state.get("config") or {}).get("difficulty_mode", "Adaptive")
@@ -1206,24 +1217,24 @@ class InterviewEngine:
             if llm_followup:
                 follow_prompt = llm_followup
             else:
-                tree_prompt = TieredInterviewEvaluator.match_followup_tree(
-                    follow_up_tree=curr_q.get("follow_up_tree") or {},
+                fu_text, fu_meta = await TieredInterviewEvaluator.generate_unscripted_followup(
+                    question_prompt=curr_q.get("prompt", ""),
                     missing_concepts=eval_res.get("missing", []),
+                    incorrect_claims=eval_res.get("incorrect_claims", []),
                     depth=new_depth,
+                    candidate_answer=answer_text,
+                    followup_strategy=str(eval_res.get("followup_strategy") or "concept_clarification"),
                 )
-                if tree_prompt:
-                    follow_prompt = tree_prompt
-                else:
-                    fu_text, fu_meta = await TieredInterviewEvaluator.generate_unscripted_followup(
-                        question_prompt=curr_q.get("prompt", ""),
-                        missing_concepts=eval_res.get("missing", []),
-                        incorrect_claims=eval_res.get("incorrect_claims", []),
-                        depth=new_depth,
-                        candidate_answer=answer_text,
-                        followup_strategy=str(eval_res.get("followup_strategy") or "concept_clarification"),
-                    )
-                    await cls._log_llm_call(db, interview, "interview_followup", fu_meta)
+                await cls._log_llm_call(db, interview, "interview_followup", fu_meta)
+                if fu_meta and fu_text.strip():
                     follow_prompt = fu_text
+                else:
+                    tree_prompt = TieredInterviewEvaluator.match_followup_tree(
+                        follow_up_tree=curr_q.get("follow_up_tree") or {},
+                        missing_concepts=eval_res.get("missing", []),
+                        depth=new_depth,
+                    )
+                    follow_prompt = tree_prompt or fu_text
 
             if llm_reaction:
                 interviewer_text = f"{llm_reaction} {follow_prompt}"
