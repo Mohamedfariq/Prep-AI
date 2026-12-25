@@ -224,7 +224,7 @@ async def synthesize_interviewer_tts(
         ).scalars().first()
         text = last_msg.content if last_msg else ""
 
-    voice_name = str((payload or {}).get("voice") or "en-US-AndrewMultilingualNeural")
+    voice_name = str((payload or {}).get("voice") or "en-US-AvaMultilingualNeural")
     audio_bytes = await VoiceService.synthesize_neural_speech(text=text, voice=voice_name)
     if not audio_bytes:
         return Response(status_code=204)

@@ -176,7 +176,8 @@ export function InterviewRoom() {
     const voices = window.speechSynthesis.getVoices?.() || [];
     if (!voices.length) return null;
     const picked =
-      voices.find((v) => /andrew|guy|google us english|natural.*en-us|en-us.*natural/i.test(v.name) && v.lang.startsWith('en')) ||
+      voices.find((v) => /ava|aria|jenny|samantha|victoria|karen|zira|google us english|natural.*en-us/i.test(v.name) && v.lang.startsWith('en')) ||
+      voices.find((v) => /female|woman/i.test(v.name) && v.lang.startsWith('en')) ||
       voices.find((v) => v.lang === 'en-US') ||
       voices.find((v) => v.lang.startsWith('en'));
     if (picked) lockedWebVoiceRef.current = picked;
@@ -472,16 +473,21 @@ export function InterviewRoom() {
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
-          channelCount: 1,
-          sampleRate: 16000,
         },
       });
       micStreamRef.current = stream;
       setMicPermissionError(null);
       return stream;
     } catch {
-      setMicPermissionError('Microphone access blocked. Allow mic permission in browser to enable hands-free voice, or type below.');
-      return null;
+      try {
+        const basicStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        micStreamRef.current = basicStream;
+        setMicPermissionError(null);
+        return basicStream;
+      } catch {
+        setMicPermissionError('Microphone access blocked. Allow mic permission in browser to enable hands-free voice, or type below.');
+        return null;
+      }
     }
   }
 
@@ -498,12 +504,13 @@ export function InterviewRoom() {
     const stream = await ensureMicStream();
     if (!stream || unmountedRef.current) return;
 
-    // Pick best supported MediaRecorder codec
+    // Pick best supported MediaRecorder codec across desktop Chrome & mobile iOS/Android
     const preferredTypes = [
       'audio/webm;codecs=opus',
       'audio/webm',
-      'audio/ogg;codecs=opus',
       'audio/mp4',
+      'audio/aac',
+      'audio/ogg;codecs=opus',
     ];
     let mimeType = '';
     for (const pt of preferredTypes) {
@@ -603,9 +610,10 @@ export function InterviewRoom() {
         let engineUsed = 'browser-speech';
 
         if (blob.size >= 400) {
-          const ext = (recorder.mimeType || '').includes('ogg')
+          const recMime = (recorder.mimeType || mimeType || '').toLowerCase();
+          const ext = recMime.includes('ogg')
             ? 'ogg'
-            : (recorder.mimeType || '').includes('mp4')
+            : recMime.includes('mp4') || recMime.includes('aac') || /iphone|ipad|ipod|safari/i.test(navigator.userAgent) && !recMime.includes('webm')
             ? 'm4a'
             : 'webm';
           const fd = new FormData();
@@ -657,8 +665,12 @@ export function InterviewRoom() {
       }
     };
 
-    // Start MediaRecorder FIRST with 100ms chunks so fast opening words are captured immediately
-    recorder.start(100);
+    // Start MediaRecorder FIRST with 250ms chunks (fallback to no timeslice for strict mobile browsers)
+    try {
+      recorder.start(250);
+    } catch {
+      recorder.start();
+    }
     setIsListening(true);
 
     // Start browser SpeechRecognition alongside for instant word-by-word real-time captions
@@ -791,7 +803,7 @@ export function InterviewRoom() {
       source.connect(analyser);
 
       const data = new Uint8Array(analyser.fftSize);
-      const SPEECH_THRESHOLD = 0.008;
+      const SPEECH_THRESHOLD = 0.005;
       const SILENCE_HANG_MS = 1500; // Snappy 1.5s end-of-utterance detection
       const MAX_RECORD_MS = 65000;
 
@@ -806,10 +818,18 @@ export function InterviewRoom() {
           sumSq += norm * norm;
         }
         const rms = Math.sqrt(sumSq / data.length);
-        setMicLevel(Math.min(100, Math.round(rms * 520)));
+        // Mobile Safari/Chrome fallback: if AudioContext is paused by OS or phone mic gain is low, infer active audio from recorded bytes growth
+        const totalBytes = audioChunksRef.current.reduce((acc, b) => acc + b.size, 0);
+        setMicLevel(rms > 0 ? Math.min(100, Math.round(rms * 600)) : totalBytes > 2500 ? 28 : 0);
 
         const now = Date.now();
         if (rms > SPEECH_THRESHOLD) {
+          if (!hasSpokenRef.current) {
+            hasSpokenRef.current = true;
+            setSpeechDetected(true);
+          }
+          lastSpeechMsRef.current = now;
+        } else if (ctx.state !== 'running' && totalBytes > 3000) {
           if (!hasSpokenRef.current) {
             hasSpokenRef.current = true;
             setSpeechDetected(true);
@@ -935,16 +955,15 @@ export function InterviewRoom() {
       }
     };
 
-    // 1. Primary: Human-like neural TTS synthesized by backend Edge-TTS (locked for consistent voice!)
-    if (sessionId && voiceEnabledRef.current && ttsLockedProviderRef.current !== 'webspeech') {
-      const maxAttempts = ttsLockedProviderRef.current === 'neural' ? 2 : 1;
-      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    // 1. Primary: Consistent female neural TTS (`en-US-AvaMultilingualNeural`) across ALL devices (PC & Mobile)
+    if (sessionId && voiceEnabledRef.current) {
+      for (let attempt = 0; attempt < 2; attempt++) {
         try {
           setIsSpeaking(true);
           const ttsResp = await api.post(
             `/api/interview/${sessionId}/tts`,
-            { text },
-            { responseType: 'blob', timeout: 9000 },
+            { text, voice: 'en-US-AvaMultilingualNeural' },
+            { responseType: 'blob', timeout: 10000 },
           );
           if (mySeq !== speakSeqRef.current || unmountedRef.current || isPausedRef.current || !voiceEnabledRef.current) {
             return;
@@ -982,7 +1001,7 @@ export function InterviewRoom() {
               stopTTSPlayback();
               if (isAutoplayBlock) {
                 setAudioBlocked(true);
-                setVoiceStatusNote('Browser paused auto-audio — click anywhere or press "Play AI Voice" to hear the interviewer.');
+                setVoiceStatusNote('Browser paused auto-audio — tap anywhere or press "Play AI Voice" to hear the interviewer.');
                 return;
               }
             }
@@ -991,9 +1010,6 @@ export function InterviewRoom() {
           if (mySeq !== speakSeqRef.current) return;
           stopTTSPlayback();
         }
-      }
-      if (ttsLockedProviderRef.current === 'untested') {
-        ttsLockedProviderRef.current = 'webspeech';
       }
     }
 

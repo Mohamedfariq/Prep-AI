@@ -93,7 +93,7 @@ class VoiceService:
         cleaned = cleaned.replace("->", " to ").replace("=>", " to ")
         return {
             "provider": "edge_neural_with_web_fallback",
-            "voice": "en-US-AndrewMultilingualNeural",
+            "voice": "en-US-AvaMultilingualNeural",
             "language": "en-US",
             "rate": speed,
             "text": cleaned,
@@ -103,10 +103,10 @@ class VoiceService:
     async def synthesize_neural_speech(
         cls,
         text: str,
-        voice: str = "en-US-AndrewMultilingualNeural",
+        voice: str = "en-US-AvaMultilingualNeural",
         rate: str = "+4%",
     ) -> bytes | None:
-        """Synthesizes consistent natural human neural MP3 audio via Microsoft Edge Neural TTS (`edge-tts`) with caching and retry."""
+        """Synthesizes consistent natural female neural MP3 audio via Microsoft Edge Neural TTS (`edge-tts`)."""
         import asyncio
 
         cleaned = cls.prepare_tts_payload(text)["text"]
@@ -118,27 +118,32 @@ class VoiceService:
         if cache_key in cls._tts_cache:
             return cls._tts_cache[cache_key]
 
-        for attempt in range(2):
-            try:
-                import edge_tts
+        candidate_voices = [voice] if voice != "en-US-AvaMultilingualNeural" else [
+            "en-US-AvaMultilingualNeural",
+            "en-US-AriaNeural",
+        ]
+        for idx, v_name in enumerate(candidate_voices):
+            for attempt in range(2):
+                try:
+                    import edge_tts
 
-                async def _synth() -> bytes:
-                    comm = edge_tts.Communicate(cleaned, voice=voice, rate=rate)
-                    buf = bytearray()
-                    async for chunk in comm.stream():
-                        if chunk.get("type") == "audio" and chunk.get("data"):
-                            buf.extend(chunk["data"])
-                    return bytes(buf)
+                    async def _synth(selected_voice: str = v_name) -> bytes:
+                        comm = edge_tts.Communicate(cleaned, voice=selected_voice, rate=rate)
+                        buf = bytearray()
+                        async for chunk in comm.stream():
+                            if chunk.get("type") == "audio" and chunk.get("data"):
+                                buf.extend(chunk["data"])
+                        return bytes(buf)
 
-                audio_bytes = await asyncio.wait_for(_synth(), timeout=8.0)
-                if len(audio_bytes) > 200:
-                    if len(cls._tts_cache) >= cls._MAX_TTS_CACHE:
-                        cls._tts_cache.pop(next(iter(cls._tts_cache)), None)
-                    cls._tts_cache[cache_key] = audio_bytes
-                    return audio_bytes
-            except Exception as exc:
-                logger.info(f"Neural TTS synthesis attempt {attempt + 1} notice: {exc}")
-                if attempt == 0:
-                    await asyncio.sleep(0.15)
+                    audio_bytes = await asyncio.wait_for(_synth(), timeout=8.0)
+                    if len(audio_bytes) > 200:
+                        if len(cls._tts_cache) >= cls._MAX_TTS_CACHE:
+                            cls._tts_cache.pop(next(iter(cls._tts_cache)), None)
+                        cls._tts_cache[cache_key] = audio_bytes
+                        return audio_bytes
+                except Exception as exc:
+                    logger.info(f"Neural TTS ({v_name}) attempt {attempt + 1} notice: {exc}")
+                    if idx == 0 and attempt == 0:
+                        await asyncio.sleep(0.12)
         return None
 

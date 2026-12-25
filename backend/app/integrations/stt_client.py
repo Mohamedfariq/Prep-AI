@@ -101,12 +101,16 @@ class STTClient:
         ).strip()
         return clean
 
+    _openai_exhausted: bool = False
+
     @classmethod
     def _build_prompt(cls, context_prompt: str | None = None) -> str:
-        extra = re.sub(r"\s+", " ", (context_prompt or "")).strip()[:450]
-        if extra:
-            return f"{extra} | {DEFAULT_TECHNICAL_STT_PROMPT}"
-        return DEFAULT_TECHNICAL_STT_PROMPT
+        # Groq Whisper enforces a strict <= 896-character limit on `prompt`.
+        extra = re.sub(r"\s+", " ", (context_prompt or "")).strip()[:260]
+        combined = f"{extra} | {DEFAULT_TECHNICAL_STT_PROMPT}" if extra else DEFAULT_TECHNICAL_STT_PROMPT
+        if len(combined) <= 820:
+            return combined
+        return combined[:820].rsplit(" ", 1)[0].strip()
 
     @classmethod
     def _transcribe_via_groq_or_openai(
@@ -138,7 +142,7 @@ class STTClient:
                     groq_key,
                     "whisper-large-v3",
                 ))
-        if openai_key and openai_key.startswith("sk-"):
+        if openai_key and openai_key.startswith("sk-") and not cls._openai_exhausted:
             providers.append((
                 "openai-whisper-1",
                 "https://api.openai.com/v1/audio/transcriptions",
@@ -153,6 +157,8 @@ class STTClient:
             ".mp3": "audio/mpeg",
             ".ogg": "audio/ogg",
             ".m4a": "audio/mp4",
+            ".mp4": "audio/mp4",
+            ".aac": "audio/aac",
         }
         mime_type = mime_map.get(ext.lower(), "audio/webm")
         prompt_text = cls._build_prompt(context_prompt)
@@ -177,7 +183,10 @@ class STTClient:
                         data=data,
                     )
                 if resp.status_code != 200:
-                    logger.warning(f"{engine_label} error {resp.status_code}: {resp.text[:200]}")
+                    err_txt = resp.text[:200]
+                    logger.warning(f"{engine_label} error {resp.status_code}: {err_txt}")
+                    if engine_label == "openai-whisper-1" and resp.status_code in (401, 429) and "insufficient_quota" in err_txt:
+                        cls._openai_exhausted = True
                     continue
 
                 payload = resp.json()
