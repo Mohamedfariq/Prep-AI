@@ -68,6 +68,42 @@ async def init_db() -> None:
                 ADD COLUMN IF NOT EXISTS matched_question_ids JSON DEFAULT '[]'
         """))
 
+        # Ensure every table in `public` has RLS enabled & public Data API roles denied (Supabase security)
+        if conn.dialect.name == "postgresql":
+            unprotected = [
+                r[0]
+                for r in (
+                    await conn.execute(
+                        text(
+                            "SELECT tablename FROM pg_tables "
+                            "WHERE schemaname = 'public' AND rowsecurity = false"
+                        )
+                    )
+                ).fetchall()
+            ]
+            if unprotected:
+                roles = {
+                    r[0]
+                    for r in (
+                        await conn.execute(
+                            text("SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated')")
+                        )
+                    ).fetchall()
+                }
+                for tbl in unprotected:
+                    safe_tbl = tbl.replace('"', '""')
+                    await conn.execute(text(f'ALTER TABLE public."{safe_tbl}" ENABLE ROW LEVEL SECURITY'))
+                    if roles:
+                        role_list = ", ".join(sorted(roles))
+                        await conn.execute(text(f'REVOKE ALL ON TABLE public."{safe_tbl}" FROM {role_list}'))
+                        await conn.execute(text(f'DROP POLICY IF EXISTS "deny_public_api" ON public."{safe_tbl}"'))
+                        await conn.execute(
+                            text(
+                                f'CREATE POLICY "deny_public_api" ON public."{safe_tbl}" '
+                                f"AS RESTRICTIVE FOR ALL TO {role_list} USING (false) WITH CHECK (false)"
+                            )
+                        )
+
     # Seed diagnostic questions and companies if not present
     async with AsyncSessionLocal() as session:
         # Sync all diagnostic questions by ID so expanded diagnostic banks automatically populate
