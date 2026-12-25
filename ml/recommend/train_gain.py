@@ -14,10 +14,7 @@ from pathlib import Path
 import pickle
 from typing import Any, Sequence
 
-import lightgbm as lgb
-import mlflow
 import numpy as np
-import shap
 
 from ml.recommend.features import FEATURE_COLUMNS
 from ml.recommend.train_p_solve import DEFAULT_ARTIFACTS_ROOT, split_snapshots_by_user_and_time
@@ -90,6 +87,9 @@ def train_gain_regressor(
         dtype=np.float32,
     )
     y_val = np.asarray([float(r["label_gain"]) for r in val_rows], dtype=np.float64)
+
+    import lightgbm as lgb
+    import mlflow
 
     version = datetime.now(timezone.utc).strftime(f"gain-{source_tag}-%Y%m%d%H%M%S")
     reg = lgb.LGBMRegressor(
@@ -205,6 +205,8 @@ def generate_shap_reasons(
     shap_vals_matrix: np.ndarray | None = None
     if tree_model is not None:
         try:
+            import shap
+
             X = np.asarray(
                 [[float(fd.get(c, 0.0) or 0.0) for c in feature_names] for fd in feat_dicts],
                 dtype=np.float32,

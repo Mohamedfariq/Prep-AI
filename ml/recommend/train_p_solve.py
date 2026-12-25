@@ -15,8 +15,6 @@ from pathlib import Path
 import pickle
 from typing import Any, Sequence
 
-import lightgbm as lgb
-import mlflow
 import numpy as np
 from sklearn.calibration import calibration_curve
 from sklearn.isotonic import IsotonicRegression
@@ -185,6 +183,9 @@ def train_calibrated_p_solve(
                 "recommended_policy": "cold_start",
                 "n_rows": len(labeled),
             }
+
+    import lightgbm as lgb
+    import mlflow
 
     version = datetime.now(timezone.utc).strftime(f"psolve-{source_tag}-%Y%m%d%H%M%S")
     clf = lgb.LGBMClassifier(
