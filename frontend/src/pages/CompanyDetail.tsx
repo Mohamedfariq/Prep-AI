@@ -25,6 +25,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { LoadingState } from '../components/State';
 import { api } from '../services/api';
+import { unlockAudioSync } from '../utils/audioSession';
 
 export function CompanyDetail() {
   const { companyId } = useParams();
@@ -134,6 +135,7 @@ export function CompanyDetail() {
   }
 
   async function handleStartInterviewRound(roundNumber: number) {
+    unlockAudioSync();
     setStartingRoundNum(roundNumber);
     setStartError(null);
     try {

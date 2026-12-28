@@ -13,6 +13,7 @@ import base64
 import json
 import logging
 from pathlib import Path
+import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, WebSocket, WebSocketDisconnect
@@ -82,7 +83,7 @@ async def start_interview(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     try:
-        return await InterviewEngine.start_session(
+        sess = await InterviewEngine.start_session(
             db=db,
             user_id=user.id,
             company_id=payload.company_id,
@@ -95,6 +96,14 @@ async def start_interview(
             difficulty=payload.difficulty,
             language=payload.language,
         )
+        if str(payload.interaction_mode or "voice").lower() != "text":
+            first_prompt = next(
+                (m.get("content", "") for m in reversed(sess.get("messages") or []) if m.get("sender") == "interviewer"),
+                "",
+            )
+            if first_prompt:
+                asyncio.create_task(VoiceService.prefetch_neural_speech(first_prompt))
+        return sess
     except Exception as e:
         logger.error(f"Failed to start interview: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -164,40 +173,118 @@ async def get_interview_session(
         raise HTTPException(status_code=404, detail=str(e))
 
 
+async def _build_stt_context_and_entities(
+    db: AsyncSession,
+    user: User | None,
+    interview: TechnicalInterview | None,
+    client_hint: str = "",
+) -> tuple[str, dict[str, Any]]:
+    parts: list[str] = []
+    keyterms: list[str] = []
+    college_acronyms: list[str] = []
+    entities: dict[str, Any] = {}
+
+    if user and user.name:
+        clean_name = user.name.strip()
+        # Infer paired given/family name tokens cleanly from email prefix only when it contains DB name
+        # (e.g. DB name 'fariq' + email 'mohamedfariq...' -> knows candidate also introduces as 'Mohamed Fariq')
+        name_tokens = [p for p in clean_name.split() if len(p) >= 2]
+        if len(name_tokens) == 1 and user.email and "@" in user.email:
+            local_alpha = re.sub(r"[^a-z]", "", user.email.split("@", 1)[0].lower())
+            base_low = re.sub(r"[^a-z]", "", clean_name.lower())
+            if base_low and base_low in local_alpha and len(local_alpha) > len(base_low) + 2:
+                idx = local_alpha.find(base_low)
+                prefix_tok = local_alpha[:idx]
+                suffix_tok = local_alpha[idx + len(base_low):]
+                extra_tok = prefix_tok if len(prefix_tok) >= 3 else (suffix_tok if len(suffix_tok) >= 3 else "")
+                if extra_tok:
+                    inferred = (
+                        f"{extra_tok.title()} {clean_name.title()}"
+                        if prefix_tok == extra_tok
+                        else f"{clean_name.title()} {extra_tok.title()}"
+                    )
+                    clean_name = inferred
+
+        entities["user_name"] = clean_name
+        keyterms.append(clean_name)
+        keyterms.extend([p for p in clean_name.split() if len(p) >= 3])
+        # Natural spoken phrasing helps Whisper preserve proper-name spelling reliably
+        parts.append(f"Hi, I am {clean_name}. My name is {clean_name}")
+
+    if user:
+        prof = (await db.execute(select(CandidateProfile).where(CandidateProfile.user_id == user.id))).scalars().first()
+        if prof:
+            edu_names: list[str] = []
+            generic_edu = {"university / college", "college", "university", "school", "n/a", "none"}
+            for item in (prof.parsed_education or []):
+                if isinstance(item, dict):
+                    # Check institution AND degree because resume parsers often place the college name under `degree`
+                    for field in ("institution", "school", "college", "university", "degree", "name"):
+                        val = str(item.get(field) or "").strip()
+                        if val and val.lower() not in generic_edu and not val.lower().startswith("b.e ") and not val.lower().startswith("b.tech "):
+                            edu_names.append(val)
+                        # Extract uppercase campus acronyms like PSG, IIT, NIT, VIT, SRM, CIT
+                        for acr in re.findall(r"\b[A-Z]{2,7}\b", val):
+                            if acr not in {"GPA", "CGPA", "HSC", "SSC", "CSE", "ECE", "EEE", "IT", "BE", "ME"}:
+                                college_acronyms.append(acr)
+                                keyterms.append(acr)
+                elif isinstance(item, str) and item.strip().lower() not in generic_edu:
+                    edu_names.append(item.strip())
+                    for acr in re.findall(r"\b[A-Z]{2,7}\b", item):
+                        college_acronyms.append(acr)
+                        keyterms.append(acr)
+
+            dedup_edu = list(dict.fromkeys(edu_names))[:3]
+            if dedup_edu:
+                acrs = list(dict.fromkeys(college_acronyms))[:3]
+                entities["college_acronyms"] = acrs
+                entities["colleges"] = dedup_edu
+                parts.append(f"from {', '.join(dedup_edu[:2])}")
+                if acrs:
+                    parts.append(f"College: {' '.join(acrs)} College")
+                keyterms.extend(dedup_edu[:2])
+
+            skill_names = [str(s) for s in (prof.parsed_skills or []) if isinstance(s, str)][:6]
+            if skill_names:
+                parts.append(f"Skills: {', '.join(skill_names)}")
+                keyterms.extend(skill_names)
+            proj_names = [
+                str(p.get("name") or p.get("title") or "")
+                for p in (prof.parsed_projects or [])
+                if isinstance(p, dict) and (p.get("name") or p.get("title"))
+            ][:2]
+            if proj_names:
+                parts.append(f"Projects: {', '.join(proj_names)}")
+                keyterms.extend(proj_names)
+        if user.branch:
+            parts.append(f"Branch: {user.branch}")
+            keyterms.append(str(user.branch))
+    if interview:
+        if interview.company_name:
+            parts.append(f"Company: {interview.company_name}")
+            keyterms.append(str(interview.company_name))
+        if interview.role:
+            parts.append(f"Role: {interview.role}")
+        curr_q = (interview.session_state or {}).get("current_question") or {}
+        q_topics = [str(t) for t in (curr_q.get("topics") or []) if t]
+        if q_topics:
+            parts.append(f"Topics: {', '.join(q_topics)}")
+            keyterms.extend(q_topics)
+    if client_hint.strip():
+        parts.append(client_hint.strip()[:120])
+    # Deduplicate non-empty keyterms preserving order for Deepgram Nova-3 boosting
+    entities["keyterms"] = list(dict.fromkeys(kt.strip() for kt in keyterms if kt and kt.strip()))[:32]
+    return ". ".join(parts), entities
+
+
 async def _build_stt_context(
     db: AsyncSession,
     user: User | None,
     interview: TechnicalInterview | None,
     client_hint: str = "",
 ) -> str:
-    parts: list[str] = []
-    if user and user.name:
-        parts.append(f"Candidate name: {user.name}")
-    if user:
-        prof = (await db.execute(select(CandidateProfile).where(CandidateProfile.user_id == user.id))).scalars().first()
-        if prof:
-            edu_names = []
-            for item in (prof.parsed_education or []):
-                if isinstance(item, dict):
-                    val = item.get("institution") or item.get("school") or item.get("college") or item.get("university")
-                    if val:
-                        edu_names.append(str(val))
-            if edu_names:
-                parts.append(f"College: {', '.join(edu_names[:2])}")
-        if user.branch:
-            parts.append(f"Branch: {user.branch}")
-    if interview:
-        if interview.company_name:
-            parts.append(f"Company: {interview.company_name}")
-        if interview.role:
-            parts.append(f"Role: {interview.role}")
-        curr_q = (interview.session_state or {}).get("current_question") or {}
-        q_topics = ", ".join(curr_q.get("topics") or [])
-        if q_topics:
-            parts.append(f"Topics: {q_topics}")
-    if client_hint.strip():
-        parts.append(client_hint.strip()[:140])
-    return ". ".join(parts)
+    ctx, _ = await _build_stt_context_and_entities(db, user, interview, client_hint=client_hint)
+    return ctx
 
 
 @router.post("/{session_id}/tts")
@@ -253,7 +340,9 @@ async def transcribe_voice_answer(
     if len(raw_bytes) > 15 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="Audio clip exceeds 15MB limit")
 
-    session_ctx = await _build_stt_context(db, user, interview, client_hint=context_prompt)
+    session_ctx, known_entities = await _build_stt_context_and_entities(
+        db, user, interview, client_hint=context_prompt
+    )
 
     suffix = Path(audio.filename or "recording.webm").suffix or ".webm"
     result = await asyncio.to_thread(
@@ -263,6 +352,7 @@ async def transcribe_voice_answer(
         duration_seconds if duration_seconds > 0 else None,
         session_ctx,
         "live" if mode == "live" else "final",
+        known_entities,
     )
     return result.to_dict()
 
@@ -282,7 +372,7 @@ async def respond_in_interview(
         )
 
     try:
-        return await InterviewEngine.process_turn(
+        updated = await InterviewEngine.process_turn(
             db=db,
             session_id=session_id,
             user_id=user.id,
@@ -290,6 +380,14 @@ async def respond_in_interview(
             input_mode=payload.input_mode,
             delivery_turn=delivery_turn,
         )
+        if str(updated.get("interaction_mode") or "voice") != "text":
+            last_iv = next(
+                (m.get("content", "") for m in reversed(updated.get("messages") or []) if m.get("sender") == "interviewer"),
+                "",
+            )
+            if last_iv:
+                asyncio.create_task(VoiceService.prefetch_neural_speech(last_iv))
+        return updated
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -329,6 +427,9 @@ async def respond_in_interview_stream(
         last_msg = messages[-1] if messages else {}
         cand_msgs = [m for m in messages if m.get("sender") == "candidate"]
         last_eval = cand_msgs[-1].get("evaluation", {}) if cand_msgs else {}
+
+        if str(updated.get("interaction_mode") or "voice") != "text" and last_msg.get("sender") == "interviewer" and last_msg.get("content"):
+            asyncio.create_task(VoiceService.prefetch_neural_speech(last_msg["content"]))
 
         yield f"event: evaluation\ndata: {json.dumps(last_eval)}\n\n"
 
@@ -680,12 +781,13 @@ async def interview_realtime_ws(
                         raw_bytes = base64.b64decode(b64)
                         ext = ".ogg" if "ogg" in mime else (".m4a" if "mp4" in mime else ".webm")
                         ws_ctx = ""
+                        ws_entities: dict[str, Any] = {}
                         try:
                             async with AsyncSessionLocal() as ctx_db:
                                 ctx_user = await ctx_db.get(User, user_id)
                                 ctx_iv = await ctx_db.get(TechnicalInterview, session_id)
                                 if ctx_user and ctx_iv:
-                                    ws_ctx = await _build_stt_context(ctx_db, ctx_user, ctx_iv)
+                                    ws_ctx, ws_entities = await _build_stt_context_and_entities(ctx_db, ctx_user, ctx_iv)
                         except Exception:
                             ws_ctx = ""
                         stt_res = await asyncio.to_thread(
@@ -695,6 +797,7 @@ async def interview_realtime_ws(
                             float(dur) if dur else None,
                             ws_ctx,
                             "final",
+                            ws_entities,
                         )
                         if stt_res.transcript.strip():
                             if len(fallback_text.split()) > len(stt_res.transcript.split()) + 4:

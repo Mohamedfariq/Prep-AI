@@ -1,4 +1,5 @@
 import asyncio
+import os
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -214,4 +215,104 @@ class TestModule6TieredEvaluatorAndSTT(unittest.TestCase):
         )
         self.assertEqual(p1["id"], p2["id"])
         self.assertIn("Dynamic Programming", p1["topics"])
+
+    def test_stt_name_and_tech_entity_alignment(self):
+        entities = {"user_name": "Mohamed Fariq", "college_acronyms": ["PSG"]}
+        aligned_intro = STTClient.align_known_entities(
+            "Hi, my name is Mohammad Tariq from BST College and I used post gray ql and fast api.",
+            entities,
+        )
+        self.assertIn("my name is Mohamed Fariq", aligned_intro)
+        self.assertIn("PSG College", aligned_intro)
+        self.assertIn("PostgreSQL", aligned_intro)
+        self.assertIn("FastAPI", aligned_intro)
+
+        # Even if DB only captured "Norman Fariq" or "Mohammad Farid", align cleanly while keeping DSA "BST" untouched
+        norman_fix = STTClient.align_known_entities(
+            "My name is Norman Fariq and I implemented a BST for range queries.",
+            entities,
+        )
+        self.assertIn("My name is Mohamed Fariq", norman_fix)
+        self.assertIn("a BST for range queries", norman_fix)
+
+        # Ensure non-name words right after "I am" are never mistakenly overwritten
+        non_name = STTClient.align_known_entities(
+            "I am currently a final year software engineering student using big oh notation.",
+            entities,
+        )
+        self.assertIn("I am currently a final year software engineering student", non_name)
+        self.assertIn("Big-O", non_name)
+
+    def test_deepgram_nova3_primary_and_keyterms(self):
+        captured: dict = {}
+
+        class _FakeResp:
+            status_code = 200
+            text = ""
+
+            def json(self):
+                return {
+                    "metadata": {"duration": 4.2},
+                    "results": {
+                        "channels": [{
+                            "alternatives": [{
+                                "transcript": "Hi, my name is Mohamed Fariq and I prefer PostgreSQL and FastAPI."
+                            }]
+                        }],
+                        "utterances": [{
+                            "start": 0.1,
+                            "end": 4.0,
+                            "transcript": "Hi, my name is Mohamed Fariq and I prefer PostgreSQL and FastAPI.",
+                        }],
+                    },
+                }
+
+        class _FakeClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def post(self, url, headers=None, params=None, content=None):
+                captured["url"] = url
+                captured["headers"] = headers
+                captured["params"] = params
+                captured["content_len"] = len(content or b"")
+                return _FakeResp()
+
+        orig_env = os.environ.get("DEEPGRAM_API_KEY")
+        orig_exh = STTClient._deepgram_exhausted
+        try:
+            os.environ["DEEPGRAM_API_KEY"] = "dg_test_key_123"
+            STTClient._deepgram_exhausted = False
+            with patch("app.integrations.stt_client.httpx.Client", _FakeClient):
+                res = STTClient.transcribe_bytes(
+                    b"\x00\x01\x02\x03" * 200,
+                    suffix=".webm",
+                    duration_seconds=4.2,
+                    context_prompt="Hi, I am Mohamed Fariq",
+                    mode="final",
+                    known_entities={"user_name": "Mohamed Fariq", "keyterms": ["Anna University", "Dynamic Programming"]},
+                )
+            self.assertTrue(res["available"])
+            self.assertEqual(res["engine"], "deepgram-nova-3")
+            self.assertIn("Mohamed Fariq", res["transcript"])
+            self.assertEqual(captured["url"], "https://api.deepgram.com/v1/listen")
+            self.assertEqual(captured["headers"]["Authorization"], "Token dg_test_key_123")
+            keyterms_sent = [v for k, v in captured["params"] if k == "keyterm"]
+            self.assertIn("Mohamed Fariq", keyterms_sent)
+            self.assertIn("Anna University", keyterms_sent)
+            self.assertIn(("model", "nova-3"), captured["params"])
+        finally:
+            STTClient._deepgram_exhausted = orig_exh
+            if orig_env is None:
+                os.environ.pop("DEEPGRAM_API_KEY", None)
+            else:
+                os.environ["DEEPGRAM_API_KEY"] = orig_env
+
+
 

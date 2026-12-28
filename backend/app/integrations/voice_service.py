@@ -58,6 +58,7 @@ class VoiceService:
         duration_seconds: float | None = None,
         context_prompt: str | None = None,
         mode: str = "final",
+        known_entities: dict[str, Any] | None = None,
     ) -> TranscriptionResult:
         raw = STTClient.transcribe_bytes(
             audio_bytes=audio_bytes,
@@ -65,6 +66,7 @@ class VoiceService:
             duration_seconds=duration_seconds,
             context_prompt=context_prompt,
             mode=mode,
+            known_entities=known_entities,
         )
         return TranscriptionResult(
             available=bool(raw.get("available")),
@@ -118,32 +120,45 @@ class VoiceService:
         if cache_key in cls._tts_cache:
             return cls._tts_cache[cache_key]
 
+        # Longer prompts need >8s on remote edge-tts; try each female voice once with a generous timeout.
+        synth_timeout = 14.0 if len(cleaned) <= 280 else 22.0
         candidate_voices = [voice] if voice != "en-US-AvaMultilingualNeural" else [
             "en-US-AvaMultilingualNeural",
             "en-US-AriaNeural",
         ]
-        for idx, v_name in enumerate(candidate_voices):
-            for attempt in range(2):
-                try:
-                    import edge_tts
+        for v_name in candidate_voices:
+            try:
+                import edge_tts
 
-                    async def _synth(selected_voice: str = v_name) -> bytes:
-                        comm = edge_tts.Communicate(cleaned, voice=selected_voice, rate=rate)
-                        buf = bytearray()
-                        async for chunk in comm.stream():
-                            if chunk.get("type") == "audio" and chunk.get("data"):
-                                buf.extend(chunk["data"])
-                        return bytes(buf)
+                async def _synth(selected_voice: str = v_name) -> bytes:
+                    comm = edge_tts.Communicate(cleaned, voice=selected_voice, rate=rate)
+                    buf = bytearray()
+                    async for chunk in comm.stream():
+                        if chunk.get("type") == "audio" and chunk.get("data"):
+                            buf.extend(chunk["data"])
+                    return bytes(buf)
 
-                    audio_bytes = await asyncio.wait_for(_synth(), timeout=8.0)
-                    if len(audio_bytes) > 200:
-                        if len(cls._tts_cache) >= cls._MAX_TTS_CACHE:
-                            cls._tts_cache.pop(next(iter(cls._tts_cache)), None)
-                        cls._tts_cache[cache_key] = audio_bytes
-                        return audio_bytes
-                except Exception as exc:
-                    logger.info(f"Neural TTS ({v_name}) attempt {attempt + 1} notice: {exc}")
-                    if idx == 0 and attempt == 0:
-                        await asyncio.sleep(0.12)
+                audio_bytes = await asyncio.wait_for(_synth(), timeout=synth_timeout)
+                if len(audio_bytes) > 200:
+                    if len(cls._tts_cache) >= cls._MAX_TTS_CACHE:
+                        cls._tts_cache.pop(next(iter(cls._tts_cache)), None)
+                    cls._tts_cache[cache_key] = audio_bytes
+                    return audio_bytes
+            except Exception as exc:
+                logger.info(f"Neural TTS ({v_name}) notice: {exc}")
         return None
+
+    @classmethod
+    async def prefetch_neural_speech(
+        cls,
+        text: str,
+        voice: str = "en-US-AvaMultilingualNeural",
+    ) -> None:
+        """Best-effort async pre-warm of `_tts_cache` so initial & follow-up audio plays instantly."""
+        try:
+            if not (text or "").strip():
+                return
+            await cls.synthesize_neural_speech(text=text, voice=voice)
+        except Exception:
+            pass
 

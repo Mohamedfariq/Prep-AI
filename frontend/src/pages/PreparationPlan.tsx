@@ -25,6 +25,7 @@ import { ProblemSolverModal } from '../components/ProblemSolverModal';
 import { EmptyState, LoadingState } from '../components/State';
 import { api } from '../services/api';
 import type { Company, PreparationPlan as PrepPlanType, RoadmapItem } from '../types/api';
+import { unlockAudioSync } from '../utils/audioSession';
 
 interface CompareDiffResult {
   from_version: { id: string; version: number; readiness_score: number; created_at: string };
@@ -182,6 +183,7 @@ export function PreparationPlan() {
     }
 
     if (item.type === 'mock_interview') {
+      unlockAudioSync();
       try {
         setLaunchingItemId(item.item_id);
         const compSlug = item.company_id || plan.company_id || 'amazon';

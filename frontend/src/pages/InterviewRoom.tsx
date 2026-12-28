@@ -32,6 +32,54 @@ import {
   CodeLanguage,
   handleCodeEditorKeyDown,
 } from '../utils/codeEditor';
+import {
+  getSharedHtmlAudio,
+  playMp3BufferViaWebAudio,
+  stopActiveWebAudio,
+  unlockAudioSync,
+} from '../utils/audioSession';
+
+function phoneticNameKey(w: string): string {
+  const s = (w || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (!s) return '';
+  return (
+    s[0] +
+    s
+      .slice(1)
+      .replace(/ph/g, 'f')
+      .replace(/kh|qu|q|c/g, 'k')
+      .replace(/dh|th/g, 't')
+      .replace(/sh/g, 's')
+      .replace(/z/g, 's')
+      .replace(/([a-z])\1+/g, '$1')
+      .replace(/[aeiouy]+/g, '')
+  );
+}
+
+function alignLiveCaptionName(raw: string, userName?: string | null): string {
+  const cleanName = (userName || '').trim();
+  if (!cleanName || !raw) return raw;
+  const parts = cleanName.split(/\s+/).filter((p) => p.length >= 3);
+  if (!parts.length) return raw;
+  return raw.replace(
+    /\b(my\s+name\s+is|i\s+am|i'm|this\s+is|myself)\s+([a-z]{3,}(?:\s+[a-z]{3,})?)/gi,
+    (full, prefix, span) => {
+      const tokens = span.split(/\s+/);
+      const t0 = tokens[0];
+      const pk0 = phoneticNameKey(t0);
+      const best = parts.find((p) => phoneticNameKey(p) === pk0 || p.toLowerCase() === t0.toLowerCase());
+      if (!best) return full;
+      if (tokens.length >= 2 && parts.length >= 2) {
+        const pk1 = phoneticNameKey(tokens[1]);
+        if (parts.some((p) => phoneticNameKey(p) === pk1)) {
+          return `${prefix} ${cleanName}`;
+        }
+      }
+      const rest = tokens.length > 1 ? ` ${tokens.slice(1).join(' ')}` : '';
+      return `${prefix} ${parts.length === 1 ? cleanName : best}${rest}`;
+    },
+  );
+}
 
 interface InterviewMessageItem {
   id: string;
@@ -185,11 +233,12 @@ export function InterviewRoom() {
   }
 
   function unlockPersistentAudio() {
+    unlockAudioSync();
     if (audioUnlockedRef.current) return;
-    const el = ttsAudioElRef.current;
+    const el = ttsAudioElRef.current || getSharedHtmlAudio();
     if (!el) return;
     try {
-      // Unlock DOM <audio> on the user's first gesture without audible sound
+      audioUnlockedRef.current = true;
       if (!el.src && ttsLockedProviderRef.current !== 'neural') {
         el.muted = true;
         el.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
@@ -198,13 +247,12 @@ export function InterviewRoom() {
           p.then(() => {
             el.pause();
             el.muted = false;
-            audioUnlockedRef.current = true;
+            el.removeAttribute('src');
           }).catch(() => {
             el.muted = false;
+            el.removeAttribute('src');
           });
         }
-      } else {
-        audioUnlockedRef.current = true;
       }
     } catch {
       // ignore
@@ -213,7 +261,8 @@ export function InterviewRoom() {
 
   function stopTTSPlayback() {
     speakSeqRef.current += 1;
-    const domAudio = ttsAudioElRef.current;
+    stopActiveWebAudio();
+    const domAudio = ttsAudioElRef.current || getSharedHtmlAudio();
     if (domAudio) {
       try {
         domAudio.onended = null;
@@ -623,7 +672,7 @@ export function InterviewRoom() {
 
           const res = await api.post(`/api/interview/${sessionId}/transcribe`, fd, {
             headers: { 'Content-Type': 'multipart/form-data' },
-            timeout: 8000,
+            timeout: 15000,
           });
           const whisperText = (res.data?.transcript || '').trim();
           // Always prefer server Whisper (`whisper-large-v3`) accuracy over raw browser SpeechRecognition
@@ -700,7 +749,8 @@ export function InterviewRoom() {
               }
             }
             currentSessionFinal = finalPart;
-            const combined = `${committedBase}${finalPart}${interimPart}`.replace(/\s+/g, ' ').trim();
+            const rawCombined = `${committedBase}${finalPart}${interimPart}`.replace(/\s+/g, ' ').trim();
+            const combined = alignLiveCaptionName(rawCombined, user?.name);
             if (combined) {
               speechRecActiveRef.current = true;
               lastSpeechRecMsRef.current = Date.now();
@@ -755,12 +805,18 @@ export function InterviewRoom() {
       snapshotInFlightRef.current = true;
       lastSnapChunkCountRef.current = audioChunksRef.current.length;
       try {
+        const snapMime = (recorder.mimeType || mimeType || '').toLowerCase();
+        const snapExt = snapMime.includes('ogg')
+          ? 'ogg'
+          : snapMime.includes('mp4') || snapMime.includes('aac')
+          ? 'm4a'
+          : 'webm';
         const snapBlob = new Blob(audioChunksRef.current, {
           type: recorder.mimeType || 'audio/webm',
         });
         if (snapBlob.size < 1200) return;
         const fd = new FormData();
-        fd.append('audio', snapBlob, 'live.webm');
+        fd.append('audio', snapBlob, `live.${snapExt}`);
         fd.append(
           'duration_seconds',
           String(Math.max(0.8, (Date.now() - recordStartMsRef.current) / 1000).toFixed(1)),
@@ -882,6 +938,7 @@ export function InterviewRoom() {
   }
 
   async function resumeBlockedAudio() {
+    unlockAudioSync();
     const pending = pendingSpeechRef.current;
     setAudioBlocked(false);
     if (pending?.text) {
@@ -907,7 +964,10 @@ export function InterviewRoom() {
 
   useEffect(() => {
     if (!audioBlocked) return;
-    const onUnlock = () => {
+    const onUnlock = (ev: Event) => {
+      const target = ev.target as HTMLElement | null;
+      // Avoid double-firing when the user already clicked Repeat Question or Play AI Voice
+      if (target?.closest?.('[data-tts-action]')) return;
       unlockPersistentAudio();
       void resumeBlockedAudio();
     };
@@ -927,11 +987,13 @@ export function InterviewRoom() {
       return;
     }
 
-    // Always stop mic and any prior TTS audio while interviewer speaks to prevent acoustic feedback
-    teardownCapture(false);
+    // Always stop mic (and release capture device so Bluetooth/OS speakers never duck or mute)
+    // and cancel any prior TTS audio while interviewer prepares to speak.
+    teardownCapture(true);
     stopTTSPlayback();
     const mySeq = ++speakSeqRef.current;
     pendingSpeechRef.current = { text, autoListenAfter };
+    setVoiceStatusNote('Interviewer preparing response...');
 
     let ended = false;
     const triggerListen = () => {
@@ -956,29 +1018,71 @@ export function InterviewRoom() {
     };
 
     // 1. Primary: Consistent female neural TTS (`en-US-AvaMultilingualNeural`) across ALL devices (PC & Mobile)
+    // Played via shared unlocked Web Audio AudioContext so Q1..QN play automatically without requiring Repeat clicks!
     if (sessionId && voiceEnabledRef.current) {
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          setIsSpeaking(true);
           const ttsResp = await api.post(
             `/api/interview/${sessionId}/tts`,
             { text, voice: 'en-US-AvaMultilingualNeural' },
-            { responseType: 'blob', timeout: 10000 },
+            { responseType: 'arraybuffer', timeout: 18000 },
           );
           if (mySeq !== speakSeqRef.current || unmountedRef.current || isPausedRef.current || !voiceEnabledRef.current) {
+            setIsSpeaking(false);
             return;
           }
-          if (ttsResp.status === 200 && ttsResp.data && ttsResp.data.size > 400) {
+          const rawBuf = ttsResp.data as ArrayBuffer;
+          if (ttsResp.status === 200 && rawBuf && rawBuf.byteLength > 400) {
             ttsLockedProviderRef.current = 'neural';
-            const mp3Blob = new Blob([ttsResp.data], { type: 'audio/mpeg' });
+
+            // 1A: Try unlocked Web Audio API BufferSource first (immune to HTMLMediaElement .load() expiry)
+            const playedViaWebAudio = await new Promise<boolean>((resolve) => {
+              void playMp3BufferViaWebAudio(
+                rawBuf,
+                () => {
+                  if (mySeq === speakSeqRef.current) {
+                    pendingSpeechRef.current = null;
+                    setAudioBlocked(false);
+                    triggerListen();
+                  }
+                },
+                () => resolve(false),
+              ).then((started) => {
+                if (started && mySeq === speakSeqRef.current) {
+                  setIsSpeaking(true);
+                  setVoiceStatusNote(null);
+                }
+                resolve(started);
+              });
+            });
+
+            if (playedViaWebAudio) {
+              if (mySeq !== speakSeqRef.current) {
+                stopActiveWebAudio();
+                setIsSpeaking(false);
+                return;
+              }
+              audioUnlockedRef.current = true;
+              setAudioBlocked(false);
+              pendingSpeechRef.current = null;
+              return;
+            }
+
+            // 1B: Fallback to persistent HTML5 <audio> without resetting element state with .load()
+            const mp3Blob = new Blob([rawBuf], { type: 'audio/mpeg' });
             const blobUrl = URL.createObjectURL(mp3Blob);
             ttsUrlRef.current = blobUrl;
-            const audio = ttsAudioElRef.current || new Audio();
+            const audio = ttsAudioElRef.current || getSharedHtmlAudio() || new Audio();
             audio.muted = false;
             audio.volume = 1.0;
-            audio.preload = 'auto';
             audio.src = blobUrl;
             ttsAudioRef.current = audio;
+            audio.onplaying = () => {
+              if (mySeq === speakSeqRef.current) {
+                setIsSpeaking(true);
+                setVoiceStatusNote(null);
+              }
+            };
             audio.onended = () => {
               pendingSpeechRef.current = null;
               setAudioBlocked(false);
@@ -988,8 +1092,11 @@ export function InterviewRoom() {
               triggerListen();
             };
             try {
-              audio.load();
               await audio.play();
+              if (mySeq === speakSeqRef.current) {
+                setIsSpeaking(true);
+                setVoiceStatusNote(null);
+              }
               audioUnlockedRef.current = true;
               setAudioBlocked(false);
               pendingSpeechRef.current = null;
@@ -1005,15 +1112,21 @@ export function InterviewRoom() {
                 return;
               }
             }
+          } else {
+            setIsSpeaking(false);
           }
         } catch {
-          if (mySeq !== speakSeqRef.current) return;
+          if (mySeq !== speakSeqRef.current) {
+            setIsSpeaking(false);
+            return;
+          }
           stopTTSPlayback();
         }
       }
     }
 
-    // 2. Consistent locked browser Web Speech fallback (only if neural TTS was unavailable from start)
+    // 2. Consistent locked browser Web Speech fallback (only if neural TTS was unavailable)
+    setIsSpeaking(false);
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || !voiceEnabledRef.current) {
       triggerListen();
       return;
@@ -1021,46 +1134,74 @@ export function InterviewRoom() {
 
     try {
       const cleaned = text.replace(/\*\*/g, '').replace(/`/g, '').replace(/#+\s*/g, '');
-      const utterance = new SpeechSynthesisUtterance(cleaned);
-      const preferredVoice = resolveConsistentWebVoice();
-      if (preferredVoice) utterance.voice = preferredVoice;
-      utterance.lang = 'en-US';
-      utterance.rate = 1.02;
-      utterance.pitch = 1.0;
-
-      utterance.onstart = () => {
-        if (mySeq === speakSeqRef.current) {
-          setIsSpeaking(true);
-          setAudioBlocked(false);
-          pendingSpeechRef.current = null;
+      // Chunk long prompts (<=180 chars per sentence) to avoid Chromium speechSynthesis silent freeze bug
+      const rawSentences = cleaned.split(/(?<=[.!?])\s+/).filter(Boolean);
+      const chunks: string[] = [];
+      let cur = '';
+      for (const s of rawSentences) {
+        if (cur && (cur + ' ' + s).length > 180) {
+          chunks.push(cur);
+          cur = s;
+        } else {
+          cur = cur ? `${cur} ${s}` : s;
         }
-      };
-      utterance.onend = triggerListen;
-      utterance.onerror = (ev: any) => {
-        if (ev?.error === 'not-allowed') {
-          setIsSpeaking(false);
-          setAudioBlocked(true);
-          setVoiceStatusNote('Browser blocked auto-audio — click "Play AI Voice" to hear the interviewer.');
+      }
+      if (cur) chunks.push(cur);
+      if (!chunks.length) {
+        triggerListen();
+        return;
+      }
+
+      const preferredVoice = resolveConsistentWebVoice();
+      let idx = 0;
+      const speakNextChunk = () => {
+        if (ended || mySeq !== speakSeqRef.current || unmountedRef.current || isPausedRef.current) return;
+        if (idx >= chunks.length) {
+          triggerListen();
           return;
         }
-        triggerListen();
-      };
+        const utterance = new SpeechSynthesisUtterance(chunks[idx++]);
+        if (preferredVoice) utterance.voice = preferredVoice;
+        utterance.lang = 'en-US';
+        utterance.rate = 1.02;
+        utterance.pitch = 1.0;
 
-      setTimeout(() => {
-        if (ended || mySeq !== speakSeqRef.current || unmountedRef.current || isPausedRef.current) return;
+        utterance.onstart = () => {
+          if (mySeq === speakSeqRef.current) {
+            setIsSpeaking(true);
+            setAudioBlocked(false);
+            setVoiceStatusNote(null);
+            pendingSpeechRef.current = null;
+          }
+        };
+        utterance.onend = () => speakNextChunk();
+        utterance.onerror = (ev: any) => {
+          if (ev?.error === 'not-allowed') {
+            setIsSpeaking(false);
+            setAudioBlocked(true);
+            setVoiceStatusNote('Browser blocked auto-audio — click "Play AI Voice" to hear the interviewer.');
+            return;
+          }
+          speakNextChunk();
+        };
+
         try {
           window.speechSynthesis.resume?.();
           window.speechSynthesis.speak(utterance);
         } catch {
           triggerListen();
         }
+      };
+
+      setTimeout(() => {
+        speakNextChunk();
       }, 60);
 
       setTimeout(() => {
         if (!ended && mySeq === speakSeqRef.current && !window.speechSynthesis.speaking && !window.speechSynthesis.pending && !ttsAudioRef.current) {
           triggerListen();
         }
-      }, 3200);
+      }, 2200);
     } catch {
       triggerListen();
     }
@@ -1072,6 +1213,18 @@ export function InterviewRoom() {
     }
   }, [isListening, liveSpeechText]);
 
+  function toSpokenPrompt(rawText: string, msgState?: string): string {
+    if (
+      (msgState === 'CODING_Q' || session?.current_state === 'CODING_Q') &&
+      session?.coding_problem?.title &&
+      rawText.length > 320
+    ) {
+      const firstParagraph = rawText.split('\n\n')[0]?.trim() || 'Now let us move to a coding problem.';
+      return `${firstParagraph} The problem is ${session.coding_problem.title}, and it is now open in your coding workspace on the right. Take a moment to review the description and sample test cases, walk me through your approach and complexity first, and then implement your solution.`;
+    }
+    return rawText;
+  }
+
   useEffect(() => {
     if (!session?.messages?.length || session.status === 'completed' || isPaused) return;
     transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -1079,8 +1232,9 @@ export function InterviewRoom() {
 
     if (latest.sender === 'interviewer' && latest.id !== lastSpokenIdRef.current) {
       lastSpokenIdRef.current = latest.id;
+      const spokenText = toSpokenPrompt(latest.content, latest.state);
       if (voiceEnabledRef.current) {
-        speakText(latest.content, true);
+        speakText(spokenText, true);
       } else if (autoMicRef.current && !isPausedRef.current && session.current_state !== 'CODING_Q') {
         startAutoCapture(true);
       }
@@ -1203,14 +1357,16 @@ export function InterviewRoom() {
   }
 
   function handleRepeatQuestion() {
+    unlockAudioSync();
+    setAudioBlocked(false);
     if (!session?.messages?.length || isPaused) return;
     const latestInterviewer = [...session.messages]
       .reverse()
       .find((m) => m.sender === 'interviewer');
     if (latestInterviewer) {
-      speakText(latestInterviewer.content, true);
+      speakText(toSpokenPrompt(latestInterviewer.content, latestInterviewer.state), true);
     } else if (session.current_question?.prompt) {
-      speakText(session.current_question.prompt, true);
+      speakText(toSpokenPrompt(session.current_question.prompt, session.current_state), true);
     }
   }
 
@@ -1250,6 +1406,7 @@ export function InterviewRoom() {
 
   async function handleStartRecommendedNext() {
     if (!session || restartingNext) return;
+    unlockAudioSync();
     setRestartingNext(true);
     try {
       const nextDiff =
@@ -1848,6 +2005,7 @@ export function InterviewRoom() {
           <span>Browser paused auto-audio playback on initial load.</span>
           <button
             type="button"
+            data-tts-action="true"
             onClick={() => void resumeBlockedAudio()}
             className="primary-btn py-1.5 px-3.5 text-xs inline-flex items-center gap-1.5"
           >
@@ -2181,6 +2339,7 @@ export function InterviewRoom() {
       </button>
       <button
         type="button"
+        data-tts-action="true"
         onClick={handleRepeatQuestion}
         className="secondary-btn py-2.5 px-3 text-xs inline-flex items-center justify-center gap-2"
       >

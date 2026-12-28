@@ -33,9 +33,10 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:3b"
 
-    # Fallback LLM API (Groq / OpenAI)
+    # Fallback LLM API (Groq / OpenAI) & Speech-to-Text (Deepgram)
     groq_api_key: str | None = None
     openai_api_key: str | None = None
+    deepgram_api_key: str | None = None
 
     # GitHub API Token for Permitted Data Collection (Module 19)
     github_token: str | None = None

@@ -25,6 +25,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
 import type { Company } from '../types/api';
+import { unlockAudioSync } from '../utils/audioSession';
 
 interface RoundItem {
   round_number?: number;
@@ -272,6 +273,7 @@ export function Interview() {
   }, [activeSimCompanyObj?.company_id]);
 
   async function handleLaunchRoundSimulation(roundNumOverride?: number) {
+    unlockAudioSync();
     const cId = activeSimCompanyObj?.company_id || selectedSimCompany;
     const targetNum = roundNumOverride ?? selectedSimRound;
     const stage =
